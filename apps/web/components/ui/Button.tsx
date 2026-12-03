@@ -82,15 +82,15 @@ const buttonStyles = tv({
     },
     size: {
       sm: `
-        h-7.5 px-2.5 text-xs
+        h-8 px-3 text-xs
         rounded-[var(--radius-sm,4px)]
       `,
       md: `
-        h-9 px-3.5 text-sm
+        h-9.5 px-4 text-sm
         rounded-[var(--radius-sm,4px)]
       `,
       lg: `
-        h-10.5 px-4.5 text-base
+        h-11 px-5 text-base
         rounded-[var(--radius-md,6px)]
       `,
     },

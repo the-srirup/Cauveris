@@ -59,14 +59,14 @@ export function StageRail({
             : isPartial
             ? "bg-amber-500/12 text-amber-950 dark:text-amber-100"
             : isCurrent
-            ? "bg-blue-500/15 text-blue-950 dark:text-blue-100 ring-1 ring-inset ring-[var(--color-accent,#0969da)]/60"
+            ? "bg-[var(--color-accent-subtle)] text-[var(--color-fg-default)]"
             : "bg-[var(--surface-tile,var(--color-canvas-subtle))] text-[var(--color-fg-muted,#5f6b76)]";
 
           return (
             <div
               key={stage.id}
-              className={`group ${
-                isHorizontal ? "flex-1 min-w-[165px]" : "w-full"
+              className={`group relative ${
+                isHorizontal ? "flex-1 min-w-[140px]" : "w-full"
               } p-3.5 rounded-[var(--radius-md,6px)] shadow-[var(--elevation-tile)] flex flex-col justify-between transition-colors overflow-hidden ${statusStyle} ${
                 onSelectStage ? "cursor-pointer hover:bg-[var(--surface-tile-hover)]" : ""
               }`}
@@ -74,6 +74,12 @@ export function StageRail({
               role={onSelectStage ? "button" : undefined}
               tabIndex={onSelectStage ? 0 : undefined}
             >
+              {isCurrent && (
+                <span
+                  aria-hidden="true"
+                  className="absolute top-0 inset-x-0 h-[2px] bg-[var(--color-accent-fg)]"
+                />
+              )}
               {/* Top row: Stage index badge + Status Icon */}
               <div className="flex items-center justify-between gap-2 min-w-0 mb-2">
                 <span className="font-mono text-[11px] font-semibold text-[var(--color-fg-muted,#5f6b76)] uppercase tracking-wide truncate">

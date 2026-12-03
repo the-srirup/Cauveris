@@ -87,6 +87,7 @@ from cauveris.api.deps import get_current_user, get_optional_user
 from cauveris.api.holographic import router as holographic_router, get_holographic_reconstruction
 from cauveris.packaging.api_router import router as packaging_router
 from cauveris.sessions.api_router import router as sessions_router
+from cauveris.projects.api_router import router as projects_router
 
 
 #: Operator-declared triage values the workspace wizard may submit.  Anything
@@ -1548,6 +1549,7 @@ def _ensure_incident(incident_id: str) -> Optional[Incident]:
 app.include_router(holographic_router, prefix="/api/v1")
 app.include_router(packaging_router)
 app.include_router(sessions_router)
+app.include_router(projects_router)
 
 
 @app.get("/api/v1/incidents/{incident_id}/holographic/reconstruction")
@@ -2779,7 +2781,21 @@ def _disk_incident_summary(dir_path: Path, seen: set) -> Optional[Dict[str, Any]
 
 
 @app.get("/api/v1/incidents")
-async def list_incidents(request: Request, user_data: tuple = Depends(get_optional_user)):
+async def list_incidents(
+    request: Request,
+    q: Optional[str] = Query(default=None),
+    severity: Optional[str] = Query(default=None),
+    status: Optional[str] = Query(default=None),
+    environment: Optional[str] = Query(default=None),
+    tag: Optional[str] = Query(default=None),
+    pinned: Optional[bool] = Query(default=None),
+    archived: Optional[bool] = Query(default=None),
+    trashed: bool = Query(default=False),
+    sort: str = Query(default="created_at_desc"),
+    limit: Optional[int] = Query(default=None, ge=1, le=500),
+    offset: int = Query(default=0, ge=0),
+    user_data: tuple = Depends(get_optional_user),
+):
     """List incidents filtered by user/org ownership."""
     user_id, org_id, role = user_data
     results = []
@@ -2903,10 +2919,112 @@ async def list_incidents(request: Request, user_data: tuple = Depends(get_option
         except Exception as e:
             logger.debug(f"Error scanning disk for incidents: {e}")
 
-    # Most recently created first, so clients can auto-select the newest incident.
-    results.sort(key=lambda r: str(r.get("created_at") or ""), reverse=True)
+    # Enrich results with persisted ProjectStore engineering metadata & apply studio filters
+    try:
+        from cauveris.projects.store import get_project_store
 
-    return {"incidents": results, "count": len(results)}
+        pstore = get_project_store()
+        projects_map = pstore.get_projects_map([str(r["id"]) for r in results if r.get("id")])
+    except Exception:
+        projects_map = {}
+
+    enriched = []
+    for item in results:
+        proj = projects_map.get(str(item.get("id")))
+        if proj is not None:
+            item["title"] = proj.title or item.get("title")
+            item["description"] = proj.description
+            if proj.system_name is not None:
+                item["system_name"] = proj.system_name
+            if proj.severity is not None:
+                item["severity"] = proj.severity
+            if proj.category is not None:
+                item["category"] = proj.category
+            if proj.environment is not None:
+                item["environment"] = proj.environment
+            item["tags"] = list(proj.tags)
+            item["pinned"] = bool(proj.pinned)
+            item["archived"] = bool(proj.archived)
+            item["deleted_at"] = proj.deleted_at
+            item["revision"] = proj.revision
+            item["updated_at"] = proj.updated_at
+            item["checkpoint_count"] = proj.checkpoint_count
+            item["notebook_present"] = bool(proj.notebook_md.strip())
+            item["bookmark_count"] = len(proj.bookmarks)
+        else:
+            item.setdefault("pinned", False)
+            item.setdefault("archived", False)
+            item.setdefault("deleted_at", None)
+            item.setdefault("revision", 1)
+            item.setdefault("updated_at", item.get("created_at"))
+            item.setdefault("checkpoint_count", 0)
+            item.setdefault("notebook_present", False)
+            item.setdefault("bookmark_count", 0)
+
+        is_trashed = item.get("deleted_at") is not None
+        if trashed and not is_trashed:
+            continue
+        if not trashed and is_trashed:
+            continue
+        if archived is not None and bool(item.get("archived")) != archived:
+            continue
+        if pinned is not None and bool(item.get("pinned")) != pinned:
+            continue
+        if severity and str(item.get("severity") or "").lower() != severity.lower():
+            continue
+        if status and str(item.get("pipeline_state") or item.get("status") or "").lower() != status.lower():
+            continue
+        if environment and str(item.get("environment") or "").lower() != environment.lower():
+            continue
+        if tag:
+            item_tags = [str(t).lower() for t in (item.get("tags") or [])]
+            if tag.lower() not in item_tags:
+                continue
+        if q:
+            ql = q.strip().lower()
+            hay = " ".join(
+                [
+                    str(item.get("id") or ""),
+                    str(item.get("title") or ""),
+                    str(item.get("description") or ""),
+                    str(item.get("system_name") or ""),
+                    " ".join(str(t) for t in (item.get("tags") or [])),
+                ]
+            ).lower()
+            if ql not in hay:
+                continue
+        enriched.append(item)
+
+    severity_rank = {"critical": 4, "high": 3, "medium": 2, "low": 1}
+    if sort == "updated_at_desc":
+        enriched.sort(
+            key=lambda r: (bool(r.get("pinned")), str(r.get("updated_at") or r.get("created_at") or "")),
+            reverse=True,
+        )
+    elif sort == "severity_desc":
+        enriched.sort(
+            key=lambda r: (
+                bool(r.get("pinned")),
+                severity_rank.get(str(r.get("severity") or "").lower(), 0),
+                str(r.get("updated_at") or r.get("created_at") or ""),
+            ),
+            reverse=True,
+        )
+    elif sort == "title_asc":
+        enriched.sort(key=lambda r: (not bool(r.get("pinned")), str(r.get("title") or "").lower()))
+    else:
+        enriched.sort(
+            key=lambda r: (bool(r.get("pinned")), str(r.get("created_at") or "")),
+            reverse=True,
+        )
+
+    total_count = len(enriched)
+    if offset:
+        enriched = enriched[offset:]
+    if limit is not None:
+        enriched = enriched[:limit]
+
+    return {"incidents": enriched, "count": len(enriched), "total": total_count}
 
 
 @app.post("/api/v1/incidents")
@@ -3888,7 +4006,7 @@ async def get_ingest_capabilities(
     }
 
 
-@app.get("/api/v1/incidents/{incident_id}/artifacts/{artifact_id}/preview")
+@app.get("/api/v1/incidents/{incident_id}/artifacts/{artifact_id:path}/preview")
 async def get_artifact_preview(
     request: Request,
     incident_id: str,
@@ -5516,6 +5634,15 @@ async def get_incident(
     ctx = pipeline_contexts.get(incident_id)
     ver_reports = (getattr(ctx, "verification_reports", None) or []) if ctx else []
 
+    project_dict = None
+    try:
+        from cauveris.projects.store import get_project_store
+
+        proj_rec = get_project_store().ensure_from_incident(incident)
+        project_dict = proj_rec.to_dict()
+    except Exception:
+        project_dict = None
+
     return {
         "id": incident.id,
         "title": incident.title,
@@ -5554,6 +5681,19 @@ async def get_incident(
             r.model_dump() if hasattr(r, "model_dump") else dict(r)
             for r in ver_reports
         ],
+        "revision": project_dict["revision"] if project_dict else 1,
+        "updated_at": project_dict["updated_at"] if project_dict else None,
+        "pinned": project_dict["pinned"] if project_dict else False,
+        "archived": project_dict["archived"] if project_dict else False,
+        "deleted_at": project_dict["deleted_at"] if project_dict else None,
+        "notebook_md": project_dict["notebook_md"] if project_dict else "",
+        "bookmarks": project_dict["bookmarks"] if project_dict else [],
+        "layout": project_dict["layout"] if project_dict else {},
+        "sim_params": project_dict["sim_params"] if project_dict else {},
+        "selected_hyp_id": project_dict["selected_hyp_id"] if project_dict else None,
+        "selected_patch_id": project_dict["selected_patch_id"] if project_dict else None,
+        "checkpoint_count": project_dict["checkpoint_count"] if project_dict else 0,
+        "project": project_dict,
     }
 
 

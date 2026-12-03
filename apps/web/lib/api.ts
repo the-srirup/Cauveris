@@ -343,7 +343,17 @@ export interface Incident {
   timeline_events?: TimelineEvent[];
   timeline_events_count?: number;
   evidence_items?: EvidenceItem[];
+  artifact_inventory?: ArtifactInventoryItem[];
   is_demonstration?: boolean;
+  created_at?: string | null;
+  updated_at?: string | null;
+  pinned?: boolean;
+  archived?: boolean;
+  deleted_at?: string | null;
+  revision?: number;
+  checkpoint_count?: number;
+  notebook_present?: boolean;
+  bookmark_count?: number;
 }
 
 export interface EvidenceItem {
@@ -354,6 +364,33 @@ export interface EvidenceItem {
   status: string;
   is_required: boolean;
   validation_errors?: string[];
+}
+
+export interface ArtifactInventoryItem {
+  artifact_id: string;
+  incident_id?: string;
+  relative_path: string;
+  classification?: string;
+  file_type?: string;
+  size_bytes?: number;
+  checksum_sha256?: string;
+  parse_status?: string;
+  parser_name?: string;
+  record_count?: number;
+  warnings?: string[];
+  [key: string]: any;
+}
+
+export interface ArtifactPreviewResponse {
+  artifact_id?: string;
+  relative_path: string;
+  preview_available: boolean;
+  classification?: string;
+  preview?: string;
+  truncated?: boolean;
+  size_bytes?: number;
+  redaction_count?: number;
+  reason?: string;
 }
 
 export interface TimelineEvent {
@@ -1081,8 +1118,38 @@ class ApiClient {
   }
 
   // Incident operations
-  list(): Promise<{ incidents: Incident[]; count?: number }> {
-    return this.requestDeduped<{ incidents: Incident[]; count?: number }>("/incidents");
+  list(query?: {
+    q?: string;
+    severity?: string;
+    status?: string;
+    environment?: string;
+    tag?: string;
+    pinned?: boolean;
+    archived?: boolean;
+    trashed?: boolean;
+    sort?: string;
+    limit?: number;
+    offset?: number;
+  }): Promise<{ incidents: Incident[]; count?: number; total?: number }> {
+    if (!query) {
+      return this.requestDeduped<{ incidents: Incident[]; count?: number; total?: number }>("/incidents");
+    }
+    const params = new URLSearchParams();
+    if (query.q) params.set("q", query.q);
+    if (query.severity) params.set("severity", query.severity);
+    if (query.status) params.set("status", query.status);
+    if (query.environment) params.set("environment", query.environment);
+    if (query.tag) params.set("tag", query.tag);
+    if (query.pinned !== undefined) params.set("pinned", String(query.pinned));
+    if (query.archived !== undefined) params.set("archived", String(query.archived));
+    if (query.trashed !== undefined) params.set("trashed", String(query.trashed));
+    if (query.sort) params.set("sort", query.sort);
+    if (query.limit !== undefined) params.set("limit", String(query.limit));
+    if (query.offset !== undefined) params.set("offset", String(query.offset));
+    const qs = params.toString();
+    return this.request<{ incidents: Incident[]; count?: number; total?: number }>(
+      `/incidents${qs ? `?${qs}` : ""}`
+    );
   }
 
   get(incidentId: string): Promise<Incident> {
@@ -1379,6 +1446,29 @@ class ApiClient {
     return this.requestDeduped<{ incident_id: string; count: number; patch_candidates: PatchCandidate[]; verification_reports: VerificationReport[] }>(`/incidents/${incidentId}/patches`);
   }
 
+  // Explicitly select a patch candidate for repair package deployment
+  selectPatchCandidate(incidentId: string, candidateId: string) {
+    return this.request<{
+      incident_id: string;
+      selected_candidate_id: string;
+      is_selected: boolean;
+      message: string;
+    }>(`/incidents/${encodeURIComponent(incidentId)}/patches/${encodeURIComponent(candidateId)}/select`, {
+      method: "POST",
+    });
+  }
+
+  // Safe redacted preview of an incident artifact from backend disk bundle
+  getArtifactPreview(incidentId: string, artifactIdOrPath: string) {
+    const encodedPath = artifactIdOrPath
+      .split("/")
+      .map((seg) => encodeURIComponent(seg))
+      .join("/");
+    return this.requestDeduped<ArtifactPreviewResponse>(
+      `/incidents/${encodeURIComponent(incidentId)}/artifacts/${encodedPath}/preview`
+    );
+  }
+
   // Generate / export standalone installer script or diff
   async exportPatch(incidentId: string, format: string = "installer"): Promise<string | Blob> {
     const url = `${this.baseUrl}/incidents/${incidentId}/export-patch?format=${format}`;
@@ -1461,7 +1551,7 @@ class ApiClient {
    * already built.  `missing` names the parts the incident did not have —
    * nothing is synthesized.
    */
-  async buildSession(incidentId: string): Promise<{
+  async buildSession(incidentId: string, formatVersion: 1 | 2 = 2): Promise<{
     status: string;
     incident_id: string;
     session_id: string;
@@ -1474,7 +1564,7 @@ class ApiClient {
     warnings: string[];
     created_at: string;
   }> {
-    return this.request(`/sessions/${encodeURIComponent(incidentId)}`, { method: "POST" });
+    return this.request(`/sessions/${encodeURIComponent(incidentId)}?format_version=${formatVersion}`, { method: "POST" });
   }
 
   /** List the session packages recorded for an incident, newest first. */
@@ -1784,6 +1874,76 @@ class ApiClient {
 
     // The backend returns the VisualizationResponse object itself (no {data:...} envelope).
     return this.requestDeduped<HolographicData>(`/holographic/reconstruction?${params.toString()}`);
+  }
+
+  async getHolographicTimeline(
+    incidentId: string,
+    options: { frames?: number; use_gpu?: boolean } = {}
+  ): Promise<{
+    incident_id: string;
+    frames: Array<{
+      stage_id: string;
+      index: number;
+      timestamp_ns: number;
+      window_ns: [number, number];
+      relative_time_s?: number;
+      window_relative_s?: [number, number];
+      event_count: number;
+      nodes: HolographicData["bulk_nodes"];
+      links: HolographicData["bulk_edges"];
+      fidelity: number;
+      boundary_residual: number;
+      status: string;
+      error: string | null;
+    }>;
+    frame_count: number;
+    event_count: number;
+    base_timestamp_ns?: number;
+    duration_s?: number;
+    slices_requested: number;
+    provenance?: Record<string, any>;
+  }> {
+    const params = new URLSearchParams();
+    params.append('incident_id', incidentId);
+    if (options.frames !== undefined) params.append('frames', String(options.frames));
+    if (options.use_gpu !== undefined) params.append('use_gpu', String(options.use_gpu));
+    return this.requestDeduped(`/holographic/timeline?${params.toString()}`);
+  }
+
+  async simulateHolographicCounterfactual(options: {
+    incident_id: string;
+    target_component: string;
+    intervention_type: string;
+    scale_factor?: number;
+    use_gpu?: boolean;
+    gpu_decay_type?: string;
+    gpu_normalization?: string;
+  }): Promise<{
+    intervention: string;
+    intervention_type: string;
+    fidelity_improvement: number;
+    cost_estimate: number;
+    risk_score: number;
+    changes: Array<{
+      component: string;
+      dimension: string;
+      original: number;
+      intervened: number;
+      change: number;
+      improvement: boolean;
+    }>;
+    predicted_boundary: Record<string, any>;
+    provenance?: Record<string, any>;
+  }> {
+    const params = new URLSearchParams();
+    params.append('incident_id', options.incident_id);
+    params.append('target_component', options.target_component);
+    params.append('intervention_type', options.intervention_type);
+    if (options.scale_factor !== undefined) params.append('scale_factor', String(options.scale_factor));
+    if (options.use_gpu !== undefined) params.append('use_gpu', String(options.use_gpu));
+    if (options.gpu_decay_type) params.append('gpu_decay_type', options.gpu_decay_type);
+    if (options.gpu_normalization) params.append('gpu_normalization', options.gpu_normalization);
+    return this.request(`/holographic/counterfactual?${params.toString()}`);
   }
 
   // Model Gateway Management

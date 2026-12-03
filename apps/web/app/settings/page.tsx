@@ -138,20 +138,22 @@ function SettingsContent() {
     if (newSettings.theme === "dark") {
       rootEl.classList.add("dark");
       rootEl.classList.remove("light");
+      rootEl.setAttribute("data-theme", "dark");
       rootEl.style.colorScheme = "dark";
     } else if (newSettings.theme === "light") {
       rootEl.classList.add("light");
       rootEl.classList.remove("dark");
+      rootEl.setAttribute("data-theme", "light");
       rootEl.style.colorScheme = "light";
     } else {
       rootEl.classList.remove("dark", "light");
-      if (typeof window !== "undefined" && window.matchMedia && window.matchMedia("(prefers-color-scheme: light)").matches) {
-        rootEl.classList.add("light");
-        rootEl.style.colorScheme = "light";
-      } else {
-        rootEl.classList.add("dark");
-        rootEl.style.colorScheme = "dark";
-      }
+      const isLight =
+        typeof window !== "undefined" &&
+        window.matchMedia &&
+        window.matchMedia("(prefers-color-scheme: light)").matches;
+      rootEl.classList.add(isLight ? "light" : "dark");
+      rootEl.setAttribute("data-theme", isLight ? "light" : "dark");
+      rootEl.style.colorScheme = isLight ? "light" : "dark";
     }
 
     // Apply reduced motion

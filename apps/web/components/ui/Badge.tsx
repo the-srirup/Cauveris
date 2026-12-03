@@ -82,8 +82,8 @@ export const Badge = forwardRef<HTMLElement, BadgeProps>(function Badge(
   };
 
   const sizeStyles = {
-    sm: "px-1.5 py-0.5 text-[10px]",
-    md: "px-2 py-0.5 text-xs",
+    sm: "px-2 py-0.5 text-[11.5px]",
+    md: "px-2.5 py-1 text-xs",
   };
 
   const dotColors = {

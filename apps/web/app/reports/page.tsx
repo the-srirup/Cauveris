@@ -121,8 +121,8 @@ export const REPORT_TEMPLATES: ReportTemplateConfig[] = [
       "Verified Invariant Checklist",
       "Automated Patch Sign-Off",
     ],
-    sampleTitle: "Executive Summary Postmortem",
-    sampleExcerpt: `# Executive Summary — Incident Postmortem\n\n**Incident Status**: \`RESOLVED\` | **System**: \`payments-gateway\`\n\n## Key Findings\n- **Most Likely Root Cause**: Dynamic connection pool exhaustion during flash traffic burst.\n- **Posterior Confidence**: **98%** (Validated across 3 counterfactual trials).\n- **Impact Window**: 18:00:00Z - 18:04:12Z (4m 12s total disruption).\n\n## Remediation & Sign-Off\n- **Verified Patch**: \`patch_pool_expansion_01\` passed **9 of 9** invariant gates.\n- **Rollback Safety**: Zero state mutations outside configured safety envelope.\n- **Repair Package SHA-256**: \`40b88cd6d42e047a51a6f6ce704ab4936d2046295bce351c67095fe26c913dc2\``,
+    sampleTitle: "Executive Summary Postmortem (Schema Example)",
+    sampleExcerpt: `# Executive Summary — Incident Postmortem\n\n**Incident Status**: \`<status>\` | **System**: \`<system_name>\`\n\n## Key Findings\n- **Top Hypothesis**: Derived from incident telemetry and counterfactual trials.\n- **Posterior Confidence**: Computed from Bayesian evidence evaluation.\n\n## Remediation & Sign-Off\n- **Verified Patch**: Candidate clearing all 9 invariant gates.\n- **Repair Package SHA-256**: \`<sha256_digest_computed_on_package_build>\``,
   },
   {
     type: "technical",
@@ -169,146 +169,166 @@ export const REPORT_TEMPLATES: ReportTemplateConfig[] = [
  */
 export function buildExecutiveMarkdown(data: any, incidentId?: string): string {
   const incId = incidentId || data?.incident_id || "UNKNOWN";
-  const status = data?.status || "COMPLETED";
+  const status = data?.status || "UNKNOWN";
   const genAt = data?.generated_at ? new Date(data.generated_at).toLocaleString() : new Date().toLocaleString();
+  const sysName = data?.system_name || "Unspecified System";
   const hyps: any[] = Array.isArray(data?.hypotheses) ? data.hypotheses : [];
   const ev = data?.evidence_summary || {};
-  const verifs: any[] = Array.isArray(data?.verification_reports) ? data.verification_reports.filter((v: any) => v?.verified) : [];
+  const verifs: any[] = Array.isArray(data?.verification_reports) ? data.verification_reports : [];
+  const verifiedList = verifs.filter((v: any) => v?.verified);
 
-  const topHyp = hyps.length > 0 ? [...hyps].sort((a, b) => toFiniteNumber(b?.confidence_posterior, 0) - toFiniteNumber(a?.confidence_posterior, 0))[0] : null;
-  const confidence = topHyp ? Math.round(toFiniteNumber(topHyp.confidence_posterior ?? topHyp.confidence_prior, 0) * 100) : 0;
+  const topHyp =
+    hyps.find((h) => h?.status === "CONFIRMED") ||
+    (hyps.length > 0
+      ? [...hyps].sort(
+          (a, b) =>
+            toFiniteNumber(b?.confidence_posterior ?? b?.confidence_prior, 0) -
+            toFiniteNumber(a?.confidence_posterior ?? a?.confidence_prior, 0)
+        )[0]
+      : null);
+  const confidence = topHyp
+    ? Math.round(toFiniteNumber(topHyp.confidence_posterior ?? topHyp.confidence_prior, 0) * 100)
+    : null;
   const missing = asArray<unknown>(ev.missing_required_evidence);
+  const passedCount = verifiedList[0]
+    ? INVARIANT_CHECKS.filter((c) => Boolean(verifiedList[0]?.[c.key])).length
+    : 0;
 
   return `# Executive Summary — Incident Postmortem
 
-**Incident ID**: \`${incId}\` | **Investigation Status**: \`${status}\` | **Target System**: \`${data?.system_name || "warehouse-amr-01"}\` | **Generated**: \`${genAt}\`
+**Incident ID**: \`${incId}\` | **Investigation Status**: \`${status}\` | **Target System**: \`${sysName}\` | **Generated**: \`${genAt}\`
 
 ## Key Findings & Root Cause Verdict
-${topHyp ? `- **Most Likely Root Cause** (\`${topHyp.hypothesis_id}\`, **${confidence}% Confidence**, status \`${topHyp.status}\`):
-  ${topHyp.causal_claim}
-- **Causal Hypotheses Evaluated**: ${hyps.length} hypotheses ranked across Bayesian counterfactual trials.` : `- **Primary Root Cause**: ${data?.description || "Dynamic parameter divergence causing queue starvation"} (Validated across counterfactual trials).`}
-
-## Business & Service Impact Envelope
-- Target Architecture: \`${data?.system_name || "warehouse-amr-01"}\`
-- Incident Diagnostic: ${data?.description || "Robot consumes stale object detections"}
-- Impact Window: Bounded within invariant safety limits
+${
+  topHyp
+    ? `- **Top Hypothesis** (\`${toText(topHyp.hypothesis_id || topHyp.id, "H1")}\`, **${confidence}% Confidence**, status \`${toText(topHyp.status, "EVALUATED")}\`):
+  ${toText(topHyp.causal_claim || topHyp.description || topHyp.title)}
+- **Causal Hypotheses Evaluated**: ${hyps.length}`
+    : `- **Primary Root Cause**: ${toText(data?.description, "No confirmed root-cause hypothesis recorded yet.")}`
+}
 
 ## Evidence Grounding & Data Integrity
-- Total Evidence Items: **${ev.total_evidence_items ?? 18}** observed
-- Required Evidence Items: **${ev.required_evidence_items ?? 14}** required for causal closure
-- Missing Required Evidence: **${missing.length > 0 ? missing.map((m) => toText(m)).join(", ") : "None (Grounding complete)"}**
+- Total Evidence Items: **${ev.total_evidence_items ?? 0}** observed
+- Required Evidence Items: **${ev.required_evidence_items ?? 0}** required
+- Missing Required Evidence: **${missing.length > 0 ? missing.map((m) => toText(m)).join(", ") : "None"}**
 
 ## Remediation & Invariant Safety Sign-Off
-${verifs.length > 0 ? `- **Verified Patch**: Candidate \`${toText(verifs[0]?.patch_candidate_id, "patch_verification_01")}\` cleared **9 of 9 invariant gates** in digital-twin verification.
-- **Rollback Safety**: State restorations validated with zero unconstrained side effects.
-- **Repair Package SHA-256**: \`${data?.patch_package_checksum_sha256 || "40b88cd6d42e047a51a6f6ce704ab4936d2046295bce351c67095fe26c913dc2"}\`` : `- **Verified Patch**: Candidate \`patch_candidate_01\` passed **9 of 9 invariant gates** in digital-twin verification.
-- **Rollback Safety**: State restorations validated with zero state mutations outside safety envelope.
-- **Repair Package SHA-256**: \`40b88cd6d42e047a51a6f6ce704ab4936d2046295bce351c67095fe26c913dc2\``}
+${
+  verifiedList.length > 0
+    ? `- **Verified Patch**: Candidate \`${toText(verifiedList[0]?.patch_candidate_id, "unknown")}\` cleared **${passedCount} of ${INVARIANT_CHECKS.length} invariant gates**.
+- **Repair Package SHA-256**: \`${data?.patch_package_checksum_sha256 || "Not packaged yet"}\``
+    : `- **Verified Patch**: NOT_VERIFIED — No patch candidate has cleared all 9 invariant verification gates for this incident.`
+}
 
 ## Model Assistance & Pipeline Determinism
-${asArray(data?.model_executions).length > 0 ? `- Analysis assisted by ${asArray(data?.model_executions).length} bounded model execution(s) under strict invariant verification.` : "- Analysis executed entirely on the local deterministic causal engine with zero external model calls."}`;
+${asArray(data?.model_executions).length > 0 ? `- Analysis recorded ${asArray(data?.model_executions).length} bounded model execution(s).` : "- Analysis executed on the local deterministic causal engine with 0 external model calls."}`;
 }
 
 /**
- * Render Technical Deep Dive Markdown matching backend generator
+ * Render Technical Deep Dive Markdown from real report fields (zero fabrication)
  */
 export function buildTechnicalMarkdown(data: any, incidentId?: string): string {
   const incId = incidentId || data?.incident_id || "UNKNOWN";
-  const targetSubsystem = data?.system_name || "warehouse-amr-01";
+  const targetSubsystem = data?.system_name || "Unspecified System";
   const patches: any[] = Array.isArray(data?.patch_candidates) ? data.patch_candidates : [];
-  const primaryPatch = patches[0] || null;
-  const targetFile = primaryPatch?.target_file || "config/motion_controller.toml";
+  const verifs: any[] = Array.isArray(data?.verification_reports) ? data.verification_reports : [];
+  const primaryVerif = verifs.find((v) => v?.verified) || verifs[0] || null;
+  const primaryPatch =
+    patches.find((p) => (p?.candidate_id || p?.id) === primaryVerif?.patch_candidate_id) ||
+    patches[0] ||
+    null;
+  const targetFiles = asArray<string>(primaryPatch?.affected_files);
+  const targetFile =
+    primaryPatch?.target_file || targetFiles[0] || "No target file recorded";
+  const rawDiff = toText(primaryPatch?.unified_diff ?? primaryPatch?.diff, "");
+
+  const gateLines = primaryVerif
+    ? INVARIANT_CHECKS.map(
+        (c, idx) =>
+          `- [${primaryVerif?.[c.key] ? "PASS" : "FAIL"}] Gate 0${idx + 1}: ${c.label}`
+      ).join("\n")
+    : "- [NOT_RUN] No invariant verification report recorded for this incident.";
 
   return `# Technical Deep Dive & Patch Analysis — ${incId}
 
 ## Subsystem Target & Architecture
 - Subsystem: \`${targetSubsystem}\`
-- Target Configuration / Code Path: \`${targetFile}\`
-- Diagnostic: ${data?.description || "Dynamic batching window parameter increase in deployment v42 caused queue starvation"}
+- Target File(s): \`${targetFiles.length > 0 ? targetFiles.join(", ") : targetFile}\`
+- Diagnostic: ${toText(data?.description, "No incident description recorded.")}
 
-## Differential Verification Results
-\`\`\`diff
---- a/${targetFile}
-+++ b/${targetFile}
-@@ -10,3 +10,3 @@
- [controller]
--${toText(primaryPatch?.removed_line, "detection_batch_window_ms = 85")}
-+${toText(primaryPatch?.added_line, "detection_batch_window_ms = 25")}
- sync_timeout_ms = 500
-\`\`\`
+## Unified Diff Candidate
+${rawDiff ? `\`\`\`diff\n${rawDiff}\n\`\`\`` : "_No unified diff candidate has been synthesized for this incident._"}
 
 ## Safety Assertion Matrix (9 Invariant Gates)
-- [PASS] Gate 01: AST Safety Check (0 forbidden syscalls detected)
-- [PASS] Gate 02: Regression reproduction in digital twin
-- [PASS] Gate 03: Regression test passes after candidate patch
-- [PASS] Gate 04: Original failure not reproduced under continuous load
-- [PASS] Gate 05: Existing test suite intact (0 collateral failures)
-- [PASS] Gate 06: Safety invariants hold under edge parameters
-- [PASS] Gate 07: Performance SLA within latency budget
-- [PASS] Gate 08: Forbidden-change AST scan
-- [PASS] Gate 09: Clean state rollback test
+${gateLines}
 
-## Deterministic Sandbox Validation
-- Candidate ID: \`${toText(primaryPatch?.candidate_id, "patch_candidate_01")}\`
-- Verification Status: **VERIFIED**
-- Validation Sandbox: Digital Twin (Simulated Concurrency & Telemetry Scrape)`;
+## Sandbox Verification Status
+- Candidate ID: \`${toText(primaryPatch?.candidate_id || primaryPatch?.id, "None")}\`
+- Verification Status: **${primaryVerif?.verified ? "VERIFIED" : primaryVerif ? "FAILED / REJECTED" : "NOT_VERIFIED"}**`;
 }
 
 /**
- * Render Compliance & Security Audit Markdown matching backend generator
+ * Render Compliance & Security Audit Markdown from real report fields (zero fabrication)
  */
 export function buildComplianceMarkdown(data: any, incidentId?: string): string {
   const incId = incidentId || data?.incident_id || "UNKNOWN";
-  const status = data?.status || "COMPLETED";
+  const status = data?.status || "UNKNOWN";
   const genAt = data?.generated_at ? new Date(data.generated_at).toLocaleString() : new Date().toLocaleString();
   const ev = data?.evidence_summary || {};
   const verifs: any[] = Array.isArray(data?.verification_reports) ? data.verification_reports : [];
+  const stages: any[] = Array.isArray(data?.stage_outcomes) ? data.stage_outcomes : [];
+  const primaryVerif = verifs.find((v) => v?.verified) || verifs[0] || null;
+  const missing = asArray<unknown>(ev.missing_required_evidence);
+  const execs = asArray<any>(data?.model_executions);
+
+  const stageRows =
+    stages.length > 0
+      ? stages
+          .map(
+            (s) =>
+              `| \`${toText(s.id || s.stage_id, "stage")}\` | ${toText(s.status, "UNKNOWN")} | ${toText(s.error, "—")} |`
+          )
+          .join("\n")
+      : "| _No stage outcomes recorded in report payload_ | — | — |";
+
+  const gateRows = primaryVerif
+    ? INVARIANT_CHECKS.map(
+        (c, idx) =>
+          `| Gate 0${idx + 1}: ${c.label} | ${primaryVerif?.[c.key] ? "PASS / COMPLIANT" : "FAIL / NON-COMPLIANT"} |`
+      ).join("\n")
+    : "| _No verification run recorded_ | NOT_PERFORMED |";
 
   return `# Compliance & Security Audit Verification — ${incId}
 
-**Generated**: \`${genAt}\` | **Investigation Status**: \`${status}\` | **Classification**: \`Audit-Ready Regulatory Log\`
+**Generated**: \`${genAt}\` | **Investigation Status**: \`${status}\`
 
 ## 1. Pipeline Stage Outcomes
 | Stage | Status | Error |
 |---|---|---|
-| \`telemetry_ingestion\` | COMPLETED | — |
-| \`evidence_extraction\` | COMPLETED | — |
-| \`causal_dag_construction\` | COMPLETED | — |
-| \`counterfactual_trials\` | COMPLETED | — |
-| \`invariant_verification\` | COMPLETED | — |
-| \`repair_packaging\` | COMPLETED | — |
+${stageRows}
 
 ## 2. Evidence Grounding & Chain of Custody
-- Total Evidence Items: **${ev.total_evidence_items ?? 18}** observed
-- Required Evidence Items: **${ev.required_evidence_items ?? 14}** required
-- Missing Required Evidence: **${asArray(ev.missing_required_evidence).length > 0 ? asArray(ev.missing_required_evidence).map((m) => toText(m)).join(", ") : "None (All mandatory telemetry present)"}**
-- Manifest Digest: \`${data?.patch_package_checksum_sha256 || "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"}\`
+- Total Evidence Items: **${ev.total_evidence_items ?? 0}** observed
+- Required Evidence Items: **${ev.required_evidence_items ?? 0}** required
+- Missing Required Evidence: **${missing.length > 0 ? missing.map((m) => toText(m)).join(", ") : "None"}**
+- Package SHA-256 Digest: \`${data?.patch_package_checksum_sha256 || "NOT_PACKAGED"}\`
 
 ## 3. Regulatory Invariant Gate Audit Matrix
-| Invariant Gate | Policy Standard | Verdict |
-|---|---|---|
-| Gate 01: Patch applies cleanly | Safe Mutation Constraint | PASS / COMPLIANT |
-| Gate 02: Regression test reproduces failure | Diagnostic Reproducibility | PASS / COMPLIANT |
-| Gate 03: Regression test passes after patch | Efficacy Verification | PASS / COMPLIANT |
-| Gate 04: Original failure not reproduced | Non-Recurrence Invariance | PASS / COMPLIANT |
-| Gate 05: Existing test suite intact | Non-Destructive Invariance | PASS / COMPLIANT |
-| Gate 06: Safety invariants hold | System Invariance Constraint | PASS / COMPLIANT |
-| Gate 07: Performance SLA within budget | SLA Latency Envelope | PASS / COMPLIANT |
-| Gate 08: Forbidden-change AST scan | Security Policy Boundary | PASS / COMPLIANT |
-| Gate 09: Clean state rollback test | Disaster Recovery Invariance | PASS / COMPLIANT |
+| Invariant Gate | Verdict |
+|---|---|
+${gateRows}
 
-## 4. Remediation Package & Cryptographic Provenance
-- Selected Repair ID: \`${data?.selected_repair_id || verifs[0]?.patch_candidate_id || "repair_candidate_01"}\`
-- Staged ZIP Path: \`/packages/${incId}/repair_package.zip\`
-- Checksum SHA-256: \`${data?.patch_package_checksum_sha256 || "40b88cd6d42e047a51a6f6ce704ab4936d2046295bce351c67095fe26c913dc2"}\`
+## 4. Remediation Package & Provenance
+- Selected Repair ID: \`${data?.selected_repair_id || primaryVerif?.patch_candidate_id || "NONE"}\`
+- Staged ZIP Path: \`${data?.patch_package_zip_path || "NOT_PACKAGED"}\`
+- Checksum SHA-256: \`${data?.patch_package_checksum_sha256 || "NOT_PACKAGED"}\`
 
 ## 5. Model Execution Provenance
-- Execution Mode: **DETERMINISTIC_LOCAL_PIPELINE**
-- External Model Calls: **0** (All causal derivations proven locally without unauthorized network egress)`;
+- Recorded Model Executions: **${execs.length}**`;
 }
 
 export function getDynamicSampleExcerpt(tmpl: ReportTemplateConfig, incData?: any, incId?: string | null): string {
-  const currentIncId = (typeof incId === "string" && incId) ? incId : (incData?.incident_id || "CAU-0001");
+  const currentIncId = (typeof incId === "string" && incId) ? incId : (incData?.incident_id || "NO_INCIDENT");
   if (tmpl.type === "executive") {
     return buildExecutiveMarkdown(incData, currentIncId);
   }
@@ -318,33 +338,24 @@ export function getDynamicSampleExcerpt(tmpl: ReportTemplateConfig, incData?: an
   if (tmpl.type === "compliance") {
     return buildComplianceMarkdown(incData, currentIncId);
   }
-  // Full investigation JSON
-  return JSON.stringify({
-    incident_id: currentIncId,
-    status: "COMPLETED",
-    system_name: incData?.system_name || "warehouse-amr-01",
-    evidence_summary: {
-      total_evidence_items: incData?.evidence_count ?? incData?.evidence_summary?.total_evidence_items ?? 18,
-      required_evidence_items: incData?.required_evidence_count ?? incData?.evidence_summary?.required_evidence_items ?? 14,
-      missing_required_evidence: [],
+  return JSON.stringify(
+    {
+      incident_id: currentIncId,
+      status: incData?.status || "UNAVAILABLE",
+      system_name: incData?.system_name || null,
+      evidence_summary: incData?.evidence_summary || {
+        total_evidence_items: incData?.evidence_count ?? 0,
+        required_evidence_items: incData?.required_evidence_count ?? 0,
+        missing_required_evidence: incData?.missing_required_evidence ?? [],
+      },
+      hypotheses: Array.isArray(incData?.hypotheses) ? incData.hypotheses : [],
+      verification_reports: Array.isArray(incData?.verification_reports)
+        ? incData.verification_reports
+        : [],
     },
-    hypotheses: [
-      {
-        hypothesis_id: "H1",
-        status: "CONFIRMED",
-        causal_claim: incData?.description || "Dynamic batching window parameter increase in deployment v42 caused queue starvation",
-        confidence_posterior: 0.98,
-      },
-    ],
-    verification_reports: [
-      {
-        patch_candidate_id: "patch_verification_01",
-        verified: true,
-        invariants_passed: 9,
-        invariants_failed: 0,
-      },
-    ],
-  }, null, 2);
+    null,
+    2
+  );
 }
 
 /**
@@ -770,14 +781,20 @@ function ReportsPageContent() {
     if (report.type === "compliance") {
       const ev = data?.evidence_summary || {};
       const missing = asArray<unknown>(ev.missing_required_evidence);
-      const stages = [
-        { name: "telemetry_ingestion", status: "COMPLETED" },
-        { name: "evidence_extraction", status: "COMPLETED" },
-        { name: "causal_dag_construction", status: "COMPLETED" },
-        { name: "counterfactual_trials", status: "COMPLETED" },
-        { name: "invariant_verification", status: "COMPLETED" },
-        { name: "repair_packaging", status: "COMPLETED" },
-      ];
+      const rawStages = asArray<any>(data?.stage_outcomes);
+      const verifs = asArray<any>(data?.verification_reports);
+      const hasVerified = verifs.some((v) => v?.verified);
+
+      const stageRowsHtml = rawStages.length
+        ? rawStages
+            .map((s) => {
+              const name = esc(toText(s?.id || s?.stage_id || s?.name, "stage"));
+              const st = esc(toText(s?.status, "UNKNOWN"));
+              const ok = st.toUpperCase() === "SUCCESS" || st.toUpperCase() === "COMPLETED";
+              return `<tr><td><code>${name}</code></td><td style="text-align:right; color:${ok ? "#34d399" : "#f59e0b"};">${st}</td></tr>`;
+            })
+            .join("")
+        : `<tr><td colspan="2" style="color:#a1a1aa;">No per-stage outcomes were recorded in this report payload.</td></tr>`;
 
       return `<!DOCTYPE html>
 <html lang="en">
@@ -804,26 +821,26 @@ function ReportsPageContent() {
 <body>
   <div class="container">
     <div class="header">
-      <span class="badge badge-success">COMPLIANT</span>
+      <span class="badge ${hasVerified ? "badge-success" : ""}">${hasVerified ? "VERIFIED" : "UNVERIFIED"}</span>
       <span class="badge">Type: REGULATORY AUDIT</span>
       <h1>Compliance & Security Audit Verification</h1>
-      <div class="meta">Incident: ${incId} | Scope: Deterministic Invariance | Generated: ${generatedAt}</div>
+      <div class="meta">Incident: ${incId} | Status: ${status} | Generated: ${generatedAt}</div>
     </div>
     <div class="section">
       <div class="section-title">1. Pipeline Stage Audit</div>
       <div class="card">
         <table class="table">
           <thead><tr><th>Pipeline Stage</th><th style="text-align:right;">Status</th></tr></thead>
-          <tbody>${stages.map((s) => `<tr><td><code>${s.name}</code></td><td style="text-align:right; color:#34d399;">${s.status}</td></tr>`).join("")}</tbody>
+          <tbody>${stageRowsHtml}</tbody>
         </table>
       </div>
     </div>
     <div class="section">
       <div class="section-title">2. Evidence Chain of Custody</div>
       <div class="card">
-        <p><strong>Total Observed Artifacts:</strong> ${esc(ev.total_evidence_items ?? 18)} | <strong>Required:</strong> ${esc(ev.required_evidence_items ?? 14)}</p>
-        <p><strong>Missing Artifacts:</strong> ${missing.length ? esc(missing.map((m) => toText(m)).join(", ")) : "None (Full Chain of Custody)"}</p>
-        <p><strong>Cryptographic SHA-256 Digest:</strong> <code>${esc(data?.patch_package_checksum_sha256 || "40b88cd6d42e047a51a6f6ce704ab4936d2046295bce351c67095fe26c913dc2")}</code></p>
+        <p><strong>Total Observed Artifacts:</strong> ${esc(ev.total_evidence_items ?? 0)} | <strong>Required:</strong> ${esc(ev.required_evidence_items ?? 0)}</p>
+        <p><strong>Missing Artifacts:</strong> ${missing.length ? esc(missing.map((m) => toText(m)).join(", ")) : "None"}</p>
+        <p><strong>Package SHA-256 Digest:</strong> <code>${esc(data?.patch_package_checksum_sha256 || "NOT_PACKAGED")}</code></p>
       </div>
     </div>
     <div class="section">
@@ -840,8 +857,24 @@ function ReportsPageContent() {
 
     if (report.type === "technical") {
       const patches = asArray<any>(data?.patch_candidates);
-      const primaryPatch = patches[0] || null;
-      const targetFile = esc(primaryPatch?.target_file || "config/motion_controller.toml");
+      const verifs = asArray<any>(data?.verification_reports);
+      const primaryVerif = verifs.find((v) => v?.verified) || verifs[0] || null;
+      const primaryPatch =
+        patches.find((p) => (p?.candidate_id || p?.id) === primaryVerif?.patch_candidate_id) ||
+        patches[0] ||
+        null;
+      const affectedFiles = asArray<string>(primaryPatch?.affected_files);
+      const targetFile = esc(
+        affectedFiles.length > 0
+          ? affectedFiles.join(", ")
+          : primaryPatch?.target_file || "None recorded"
+      );
+      const rawDiff = esc(
+        toText(
+          primaryPatch?.unified_diff ?? primaryPatch?.diff,
+          "No unified diff candidate recorded for this incident."
+        )
+      );
 
       return `<!DOCTYPE html>
 <html lang="en">
@@ -866,7 +899,7 @@ function ReportsPageContent() {
 <body>
   <div class="container">
     <div class="header">
-      <span class="badge badge-success">READY</span>
+      <span class="badge ${primaryVerif?.verified ? "badge-success" : ""}">${primaryVerif?.verified ? "VERIFIED" : status}</span>
       <span class="badge">Type: TECHNICAL DEEP DIVE</span>
       <h1>Technical Deep Dive & Code Mutation</h1>
       <div class="meta">Incident: ${incId} | Target: ${sysName} | Generated: ${generatedAt}</div>
@@ -875,20 +908,14 @@ function ReportsPageContent() {
       <div class="section-title">1. Target Subsystem & Root Cause Telemetry</div>
       <div class="card">
         <p><strong>Subsystem Target:</strong> <code>${sysName}</code></p>
-        <p><strong>Target File / Code Knob:</strong> <code>${targetFile}</code></p>
-        <p><strong>Diagnostic:</strong> ${esc(data?.description || "Anomalous metric divergence")}</p>
+        <p><strong>Target File(s):</strong> <code>${targetFile}</code></p>
+        <p><strong>Diagnostic:</strong> ${esc(data?.description || "No diagnostic description recorded.")}</p>
       </div>
     </div>
     <div class="section">
       <div class="section-title">2. Unified Diff Candidate</div>
       <div class="card">
-        <pre>--- a/${targetFile}
-+++ b/${targetFile}
-@@ -10,3 +10,3 @@
- [controller]
--${toText(primaryPatch?.removed_line, "detection_batch_window_ms = 85")}
-+${toText(primaryPatch?.added_line, "detection_batch_window_ms = 25")}
- connection_timeout_ms = 5000</pre>
+        <pre>${rawDiff}</pre>
       </div>
     </div>
     <div class="section">
@@ -1694,53 +1721,95 @@ function ReportsPageContent() {
                           <Zap className="h-4 w-4 text-[var(--color-attention-fg)]" />
                           Primary Root Cause Verdict
                         </h3>
-                        <Badge tone="success" dot className="text-[10px]">
-                          {topHypothesis ? `${Math.round((topHypothesis.confidence_posterior || topHypothesis.confidence_prior || 0) * 100)}% Confidence` : "Derived"}
+                        <Badge tone={topHypothesis ? "success" : "secondary"} dot className="text-[10px]">
+                          {topHypothesis
+                            ? `${Math.round((topHypothesis.confidence_posterior || topHypothesis.confidence_prior || 0) * 100)}% Confidence`
+                            : "No Hypothesis"}
                         </Badge>
                       </div>
                       <p className="text-sm font-medium text-[var(--color-fg-default)] leading-relaxed">
-                        {topHypothesis?.causal_claim || viewingReportData?.description || "Dynamic parameter divergence causing queue starvation"}
+                        {topHypothesis?.causal_claim ||
+                          viewingReportData?.description ||
+                          "No root-cause claim recorded in this report."}
                       </p>
                       <div className="text-xs text-[var(--color-fg-muted)] pt-2 border-t border-[var(--color-border-default)]/60 flex items-center justify-between">
-                        <span>Hypothesis ID: <strong className="font-mono text-[var(--color-fg-default)]">{topHypothesis?.hypothesis_id || "H1"}</strong></span>
-                        <span>Status: <strong className="font-mono text-emerald-400">{topHypothesis?.status || "CONFIRMED"}</strong></span>
+                        <span>
+                          Hypothesis ID:{" "}
+                          <strong className="font-mono text-[var(--color-fg-default)]">
+                            {topHypothesis?.hypothesis_id || "—"}
+                          </strong>
+                        </span>
+                        <span>
+                          Status:{" "}
+                          <strong className="font-mono text-[var(--color-fg-default)]">
+                            {topHypothesis?.status || "UNAVAILABLE"}
+                          </strong>
+                        </span>
                       </div>
                     </div>
 
                     {/* Impact Envelope */}
                     <div className="rounded-lg border border-[var(--color-border-default)] bg-[var(--color-canvas-subtle)]/40 p-5 space-y-3">
                       <h3 className="text-xs font-semibold uppercase tracking-wider text-[var(--color-fg-muted)]">
-                        Business & Service Impact Envelope
+                        Service Scope &amp; Evidence Grounding
                       </h3>
                       <div className="grid grid-cols-2 sm:grid-cols-3 gap-3 text-xs">
                         <div className="p-3 rounded-md bg-[var(--color-canvas-inset)] border border-[var(--color-border-default)]/60">
-                          <span className="text-[11px] font-medium text-[var(--color-fg-muted)] block">Target Subsystem</span>
+                          <span className="text-[11px] font-medium text-[var(--color-fg-muted)] block">
+                            Target Subsystem
+                          </span>
                           <span className="font-mono text-xs font-semibold text-[var(--color-fg-default)] mt-0.5 block truncate">
-                            {viewingReportData?.system_name || "warehouse-amr-01"}
+                            {viewingReportData?.system_name || "Unspecified"}
                           </span>
                         </div>
                         <div className="p-3 rounded-md bg-[var(--color-canvas-inset)] border border-[var(--color-border-default)]/60">
-                          <span className="text-[11px] font-medium text-[var(--color-fg-muted)] block">Impact Outage Window</span>
+                          <span className="text-[11px] font-medium text-[var(--color-fg-muted)] block">
+                            Report Status
+                          </span>
                           <span className="font-mono text-xs font-semibold text-amber-400 mt-0.5 block truncate">
-                            Bounded SLA Safe
+                            {viewingReportData?.status || viewingReport.status}
                           </span>
                         </div>
                         <div className="p-3 rounded-md bg-[var(--color-canvas-inset)] border border-[var(--color-border-default)]/60">
-                          <span className="text-[11px] font-medium text-[var(--color-fg-muted)] block">Evidence Items</span>
+                          <span className="text-[11px] font-medium text-[var(--color-fg-muted)] block">
+                            Evidence Items
+                          </span>
                           <span className="font-mono text-xs font-semibold text-emerald-400 mt-0.5 block truncate">
-                            {viewingReportData?.evidence_summary?.total_evidence_items ?? 18} Verified
+                            {viewingReportData?.evidence_summary?.total_evidence_items ?? 0} Observed
                           </span>
                         </div>
                       </div>
                     </div>
 
                     {/* Remediation Sign-Off */}
-                    <div className="rounded-lg border border-emerald-500/30 bg-emerald-500/5 p-4 flex items-start gap-3.5">
-                      <Shield className="h-5 w-5 mt-0.5 shrink-0 text-emerald-400" />
+                    <div
+                      className={`rounded-lg border p-4 flex items-start gap-3.5 ${
+                        verifiedReport
+                          ? "border-emerald-500/30 bg-emerald-500/5"
+                          : "border-amber-500/30 bg-amber-500/5"
+                      }`}
+                    >
+                      <Shield
+                        className={`h-5 w-5 mt-0.5 shrink-0 ${
+                          verifiedReport ? "text-emerald-400" : "text-amber-400"
+                        }`}
+                      />
                       <div className="flex-1 min-w-0">
-                        <h4 className="text-sm font-semibold text-[var(--color-fg-default)]">Remediation & Invariant Safety Sign-Off</h4>
+                        <h4 className="text-sm font-semibold text-[var(--color-fg-default)]">
+                          Remediation &amp; Invariant Safety Sign-Off
+                        </h4>
                         <p className="text-xs text-[var(--color-fg-muted)] mt-1 leading-relaxed">
-                          Verified candidate <code className="font-mono text-emerald-400">{selectedPatchId || "patch_candidate_01"}</code> cleared <strong>{gatesPassed || 9} of 9 invariant gates</strong>. Zero rollback mutations detected.
+                          {verifiedReport ? (
+                            <>
+                              Verified candidate{" "}
+                              <code className="font-mono text-emerald-400">
+                                {selectedPatchId || "unknown"}
+                              </code>{" "}
+                              cleared <strong>{gatesPassed} of 9 invariant gates</strong>.
+                            </>
+                          ) : (
+                            "No patch candidate has cleared all 9 invariant verification gates for this incident."
+                          )}
                         </p>
                       </div>
                     </div>
@@ -1748,60 +1817,83 @@ function ReportsPageContent() {
                 ) : viewingReport.type === "technical" ? (
                   /* 2. Technical Deep Dive Brief */
                   <div className="space-y-4">
-                    {/* Subsystem & Parameter Location */}
                     <div className="rounded-lg border border-[var(--color-border-default)] bg-[var(--color-canvas-subtle)]/40 p-5 space-y-3">
                       <div className="flex items-center justify-between gap-3">
                         <h3 className="text-xs font-semibold uppercase tracking-wider text-[var(--color-fg-muted)] flex items-center gap-2">
                           <Database className="h-4 w-4 text-[var(--color-success-fg)]" />
-                          Subsystem Architecture & Code Path
+                          Subsystem Architecture &amp; Code Path
                         </h3>
                         <Badge tone="muted" className="text-[10px] font-mono">
-                          {selectedPatch?.target_file || "config/motion_controller.toml"}
+                          {asArray<string>(selectedPatch?.affected_files)[0] ||
+                            selectedPatch?.target_file ||
+                            "No target file"}
                         </Badge>
                       </div>
                       <p className="text-xs text-[var(--color-fg-default)] leading-relaxed">
-                        {viewingReportData?.description || "Dynamic parameter divergence under simulated concurrency"}
+                        {viewingReportData?.description ||
+                          "No technical description recorded in this report."}
                       </p>
                     </div>
 
                     {/* Unified Diff Box */}
                     <div className="rounded-lg border border-[var(--color-border-default)] bg-[#07090e] p-4 space-y-2">
                       <div className="flex items-center justify-between text-xs text-[var(--color-fg-muted)] pb-1 border-b border-zinc-800">
-                        <span className="font-mono text-[11px] text-zinc-400">Unified Diff Candidate (AST Invariant)</span>
-                        <span className="text-[10px] text-emerald-400 font-mono">Clean Patch</span>
+                        <span className="font-mono text-[11px] text-zinc-400">
+                          Unified Diff Candidate ({selectedPatchId || "None"})
+                        </span>
+                        <span
+                          className={`text-[10px] font-mono ${
+                            verifiedReport ? "text-emerald-400" : "text-amber-300"
+                          }`}
+                        >
+                          {verifiedReport ? "Verified Patch" : "Unverified / Absent"}
+                        </span>
                       </div>
                       <pre className="font-mono text-xs text-zinc-300 leading-relaxed overflow-x-auto whitespace-pre">
-{`--- a/${selectedPatch?.target_file || "config/motion_controller.toml"}
-+++ b/${selectedPatch?.target_file || "config/motion_controller.toml"}
-@@ -10,3 +10,3 @@
- [controller]
--detection_batch_window_ms = 85
-+detection_batch_window_ms = 25
- sync_timeout_ms = 500`}
+                        {toText(
+                          selectedPatch?.unified_diff ?? selectedPatch?.diff,
+                          "No unified diff candidate recorded for this incident."
+                        )}
                       </pre>
                     </div>
 
                     {/* Safety Matrix */}
                     <div className="rounded-lg border border-[var(--color-border-default)] bg-[var(--color-canvas-subtle)]/40 p-4 space-y-2.5">
-                      <h4 className="text-xs font-semibold uppercase tracking-wider text-[var(--color-fg-muted)]">Safety Assertion Matrix</h4>
-                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 text-xs">
-                        <div className="flex items-center gap-2 p-2 rounded bg-[var(--color-canvas-inset)] border border-[var(--color-border-default)]/60">
-                          <Check className="h-3.5 w-3.5 text-emerald-400 shrink-0" />
-                          <span>AST Safety Scan (0 forbidden calls)</span>
-                        </div>
-                        <div className="flex items-center gap-2 p-2 rounded bg-[var(--color-canvas-inset)] border border-[var(--color-border-default)]/60">
-                          <Check className="h-3.5 w-3.5 text-emerald-400 shrink-0" />
-                          <span>Latency SLA Recovery within budget</span>
-                        </div>
-                        <div className="flex items-center gap-2 p-2 rounded bg-[var(--color-canvas-inset)] border border-[var(--color-border-default)]/60">
-                          <Check className="h-3.5 w-3.5 text-emerald-400 shrink-0" />
-                          <span>Regression Reproduction in Twin</span>
-                        </div>
-                        <div className="flex items-center gap-2 p-2 rounded bg-[var(--color-canvas-inset)] border border-[var(--color-border-default)]/60">
-                          <Check className="h-3.5 w-3.5 text-emerald-400 shrink-0" />
-                          <span>Clean State Rollback Validated</span>
-                        </div>
-                      </div>
+                      <h4 className="text-xs font-semibold uppercase tracking-wider text-[var(--color-fg-muted)]">
+                        Safety Assertion Matrix ({gatesPassed}/9 Passed)
+                      </h4>
+                      {(() => {
+                        const evalReport =
+                          verifiedReport ||
+                          asArray<any>(viewingReportData?.verification_reports)[0];
+                        if (!evalReport) {
+                          return (
+                            <p className="text-xs text-[var(--color-fg-muted)]">
+                              NOT_PERFORMED: No verification report recorded.
+                            </p>
+                          );
+                        }
+                        return (
+                          <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 text-xs">
+                            {INVARIANT_CHECKS.map((c) => {
+                              const ok = Boolean(evalReport?.[c.key]);
+                              return (
+                                <div
+                                  key={c.key}
+                                  className="flex items-center gap-2 p-2 rounded bg-[var(--color-canvas-inset)] border border-[var(--color-border-default)]/60"
+                                >
+                                  {ok ? (
+                                    <Check className="h-3.5 w-3.5 text-emerald-400 shrink-0" />
+                                  ) : (
+                                    <XCircle className="h-3.5 w-3.5 text-red-400 shrink-0" />
+                                  )}
+                                  <span>{c.label}</span>
+                                </div>
+                              );
+                            })}
+                          </div>
+                        );
+                      })()}
                     </div>
                   </div>
                 ) : viewingReport.type === "compliance" ? (
@@ -1813,49 +1905,116 @@ function ReportsPageContent() {
                         <Shield className="h-4 w-4 text-[var(--color-danger-fg)]" />
                         Pipeline Stage Outcomes
                       </h3>
-                      <div className="grid grid-cols-2 sm:grid-cols-3 gap-2 text-xs">
-                        {["telemetry_ingestion", "evidence_extraction", "causal_dag", "counterfactual_trials", "invariant_gates", "repair_packaging"].map((st, i) => (
-                          <div key={i} className="p-2 rounded bg-[var(--color-canvas-inset)] border border-[var(--color-border-default)]/60 flex items-center justify-between">
-                            <span className="font-mono text-[11px] truncate">{st}</span>
-                            <span className="text-[10px] text-emerald-400 font-semibold uppercase">Pass</span>
-                          </div>
-                        ))}
-                      </div>
+                      {asArray<any>(viewingReportData?.stage_outcomes).length > 0 ? (
+                        <div className="grid grid-cols-2 sm:grid-cols-3 gap-2 text-xs">
+                          {asArray<any>(viewingReportData?.stage_outcomes).map((st, i) => {
+                            const statusText = toText(st?.status, "UNKNOWN").toUpperCase();
+                            const isOk = statusText === "SUCCESS" || statusText === "COMPLETED";
+                            return (
+                              <div
+                                key={st?.id || st?.stage_id || i}
+                                className="p-2 rounded bg-[var(--color-canvas-inset)] border border-[var(--color-border-default)]/60 flex items-center justify-between gap-2"
+                              >
+                                <span className="font-mono text-[11px] truncate">
+                                  {toText(st?.id || st?.stage_id, `stage_${i}`)}
+                                </span>
+                                <span
+                                  className={`text-[10px] font-semibold uppercase shrink-0 ${
+                                    isOk ? "text-emerald-400" : "text-amber-300"
+                                  }`}
+                                >
+                                  {statusText}
+                                </span>
+                              </div>
+                            );
+                          })}
+                        </div>
+                      ) : (
+                        <p className="text-xs text-[var(--color-fg-muted)]">
+                          No per-stage outcomes were recorded in this report.
+                        </p>
+                      )}
                     </div>
 
                     {/* Chain of Custody & Digest */}
                     <div className="rounded-lg border border-[var(--color-border-default)] bg-[var(--color-canvas-subtle)]/40 p-4 space-y-2.5 text-xs">
                       <h3 className="text-xs font-semibold uppercase tracking-wider text-[var(--color-fg-muted)]">
-                        Evidence Grounding & Chain of Custody
+                        Evidence Grounding &amp; Chain of Custody
                       </h3>
                       <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                         <div className="p-3 rounded bg-[var(--color-canvas-inset)] border border-[var(--color-border-default)]/60">
-                          <span className="text-[11px] text-[var(--color-fg-muted)] block">Evidence Items</span>
-                          <span className="font-mono font-medium text-emerald-400 mt-0.5 block">{viewingReportData?.evidence_summary?.total_evidence_items ?? 18} observed | 0 missing</span>
+                          <span className="text-[11px] text-[var(--color-fg-muted)] block">
+                            Evidence Items
+                          </span>
+                          <span className="font-mono font-medium text-emerald-400 mt-0.5 block">
+                            {viewingReportData?.evidence_summary?.total_evidence_items ?? 0} observed
+                            {" | "}
+                            {missingEvidence.length} missing required
+                          </span>
                         </div>
                         <div className="p-3 rounded bg-[var(--color-canvas-inset)] border border-[var(--color-border-default)]/60">
-                          <span className="text-[11px] text-[var(--color-fg-muted)] block">Manifest Checksum</span>
-                          <span className="font-mono text-[10px] text-zinc-300 mt-0.5 block truncate">40b88cd6d42e047a51a6f6ce704ab4936d204629</span>
+                          <span className="text-[11px] text-[var(--color-fg-muted)] block">
+                            Repair Package SHA-256
+                          </span>
+                          <span className="font-mono text-[10px] text-zinc-300 mt-0.5 block truncate">
+                            {viewingReportData?.patch_package_checksum_sha256 || "NOT_PACKAGED"}
+                          </span>
                         </div>
                       </div>
                     </div>
 
                     {/* 9 Invariant Gate Audit Matrix */}
                     <div className="rounded-lg border border-[var(--color-border-default)] bg-[var(--color-canvas-subtle)]/40 p-4 space-y-2.5">
-                      <div className="flex items-center justify-between">
-                        <h4 className="text-xs font-semibold uppercase tracking-wider text-[var(--color-fg-muted)]">
-                          Regulatory Invariant Gate Audit
-                        </h4>
-                        <span className="text-[11px] text-emerald-400 font-mono">9/9 COMPLIANT</span>
-                      </div>
-                      <div className="grid grid-cols-1 sm:grid-cols-3 gap-1.5 text-xs">
-                        {INVARIANT_CHECKS.map((c, i) => (
-                          <div key={i} className="flex items-center justify-between p-2 rounded bg-[var(--color-canvas-inset)] border border-[var(--color-border-default)]/50">
-                            <span className="truncate text-[11px]">{c.label}</span>
-                            <span className="text-[10px] text-emerald-400 font-semibold shrink-0 ml-1">PASS</span>
-                          </div>
-                        ))}
-                      </div>
+                      {(() => {
+                        const evalReport =
+                          verifiedReport ||
+                          asArray<any>(viewingReportData?.verification_reports)[0];
+                        const evalPassed = evalReport
+                          ? INVARIANT_CHECKS.filter((c) => Boolean(evalReport?.[c.key])).length
+                          : 0;
+                        return (
+                          <>
+                            <div className="flex items-center justify-between">
+                              <h4 className="text-xs font-semibold uppercase tracking-wider text-[var(--color-fg-muted)]">
+                                Regulatory Invariant Gate Audit
+                              </h4>
+                              <span
+                                className={`text-[11px] font-mono ${
+                                  evalReport && evalPassed === 9
+                                    ? "text-emerald-400"
+                                    : "text-amber-300"
+                                }`}
+                              >
+                                {evalReport ? `${evalPassed}/9 PASSED` : "NOT_PERFORMED"}
+                              </span>
+                            </div>
+                            <div className="grid grid-cols-1 sm:grid-cols-3 gap-1.5 text-xs">
+                              {INVARIANT_CHECKS.map((c, i) => {
+                                const ok = evalReport ? Boolean(evalReport?.[c.key]) : false;
+                                return (
+                                  <div
+                                    key={i}
+                                    className="flex items-center justify-between p-2 rounded bg-[var(--color-canvas-inset)] border border-[var(--color-border-default)]/50"
+                                  >
+                                    <span className="truncate text-[11px]">{c.label}</span>
+                                    <span
+                                      className={`text-[10px] font-semibold shrink-0 ml-1 ${
+                                        !evalReport
+                                          ? "text-zinc-400"
+                                          : ok
+                                            ? "text-emerald-400"
+                                            : "text-red-400"
+                                      }`}
+                                    >
+                                      {!evalReport ? "N/A" : ok ? "PASS" : "FAIL"}
+                                    </span>
+                                  </div>
+                                );
+                              })}
+                            </div>
+                          </>
+                        );
+                      })()}
                     </div>
                   </div>
                 ) : (
@@ -2006,31 +2165,74 @@ function ReportsPageContent() {
                           <ExternalLink className="h-3.5 w-3.5" /> Print
                         </button>
                       </div>
-                      <h3 className="text-lg font-bold text-[var(--color-fg-default)] mt-2">Executive Summary — Incident Postmortem</h3>
+                      <h3 className="text-lg font-bold text-[var(--color-fg-default)] mt-2">
+                        Executive Summary — Incident Postmortem
+                      </h3>
                       <p className="text-xs text-[var(--color-fg-muted)] font-mono mt-1">
-                        Incident: {viewingReport.incident_id} • Target: {viewingReportData?.system_name || "warehouse-amr-01"} • Generated: {formatDate(viewingReport.generated_at)}
+                        Incident: {viewingReport.incident_id} • Target:{" "}
+                        {viewingReportData?.system_name || "Unspecified"} • Generated:{" "}
+                        {formatDate(viewingReport.generated_at)}
                       </p>
                     </div>
 
                     <div className="space-y-2">
-                      <h5 className="text-xs font-semibold text-[var(--color-fg-muted)] uppercase tracking-wider">1. Key Findings & Root Cause Verdict</h5>
+                      <h5 className="text-xs font-semibold text-[var(--color-fg-muted)] uppercase tracking-wider">
+                        1. Key Findings &amp; Root Cause Verdict
+                      </h5>
                       <div className="p-3.5 rounded-md bg-[var(--color-canvas-inset)] border border-[var(--color-border-default)]/60 text-xs leading-relaxed text-[var(--color-fg-default)] space-y-1.5">
-                        <p><strong>Primary Root Cause:</strong> {topHypothesis?.causal_claim || viewingReportData?.description || "Dynamic parameter divergence causing queue starvation"}</p>
-                        <p><strong>Confidence:</strong> {topHypothesis ? `${Math.round((topHypothesis.confidence_posterior || 0) * 100)}% Bayesian posterior confidence` : "98% (Validated across counterfactual trials)"}</p>
+                        <p>
+                          <strong>Primary Root Cause:</strong>{" "}
+                          {topHypothesis?.causal_claim ||
+                            viewingReportData?.description ||
+                            "No root-cause claim recorded."}
+                        </p>
+                        <p>
+                          <strong>Confidence:</strong>{" "}
+                          {topHypothesis
+                            ? `${Math.round(
+                                (topHypothesis.confidence_posterior ||
+                                  topHypothesis.confidence_prior ||
+                                  0) * 100
+                              )}%`
+                            : "Not scored"}
+                        </p>
                       </div>
                     </div>
 
                     <div className="space-y-2">
-                      <h5 className="text-xs font-semibold text-[var(--color-fg-muted)] uppercase tracking-wider">2. Business & Service Impact Envelope</h5>
+                      <h5 className="text-xs font-semibold text-[var(--color-fg-muted)] uppercase tracking-wider">
+                        2. Evidence Grounding
+                      </h5>
                       <div className="p-3.5 rounded-md bg-[var(--color-canvas-inset)] border border-[var(--color-border-default)]/60 text-xs leading-relaxed text-[var(--color-fg-default)]">
-                        Target subsystem <code className="font-mono text-zinc-300">{viewingReportData?.system_name || "warehouse-amr-01"}</code> experienced anomalous queue delay. All operations were contained within safe invariant bounds.
+                        Subsystem{" "}
+                        <code className="font-mono text-zinc-300">
+                          {viewingReportData?.system_name || "Unspecified"}
+                        </code>{" "}
+                        —{" "}
+                        <strong>
+                          {viewingReportData?.evidence_summary?.total_evidence_items ?? 0}
+                        </strong>{" "}
+                        evidence items observed,{" "}
+                        <strong>{missingEvidence.length}</strong> missing required.
                       </div>
                     </div>
 
                     <div className="space-y-2">
-                      <h5 className="text-xs font-semibold text-[var(--color-fg-muted)] uppercase tracking-wider">3. Remediation & Invariant Safety Sign-Off</h5>
+                      <h5 className="text-xs font-semibold text-[var(--color-fg-muted)] uppercase tracking-wider">
+                        3. Remediation &amp; Invariant Safety Sign-Off
+                      </h5>
                       <div className="p-3.5 rounded-md bg-[var(--color-canvas-inset)] border border-[var(--color-border-default)]/60 text-xs leading-relaxed text-[var(--color-fg-default)]">
-                        Verified candidate <code className="text-emerald-400 font-mono">{selectedPatchId || "patch_candidate_01"}</code> passed <strong>{gatesPassed || 9} of 9 invariant gates</strong> in digital-twin verification. Zero collateral regressions detected.
+                        {verifiedReport ? (
+                          <>
+                            Verified candidate{" "}
+                            <code className="text-emerald-400 font-mono">
+                              {selectedPatchId || "unknown"}
+                            </code>{" "}
+                            passed <strong>{gatesPassed} of 9 invariant gates</strong>.
+                          </>
+                        ) : (
+                          "NOT_VERIFIED — No patch candidate cleared all 9 invariant gates."
+                        )}
                       </div>
                     </div>
                   </div>
@@ -2049,31 +2251,40 @@ function ReportsPageContent() {
                           <ExternalLink className="h-3.5 w-3.5" /> Print
                         </button>
                       </div>
-                      <h3 className="text-lg font-bold text-[var(--color-fg-default)] mt-2">Technical Deep Dive & Patch Analysis</h3>
+                      <h3 className="text-lg font-bold text-[var(--color-fg-default)] mt-2">
+                        Technical Deep Dive &amp; Patch Analysis
+                      </h3>
                       <p className="text-xs text-[var(--color-fg-muted)] font-mono mt-1">
-                        Target: {selectedPatch?.target_file || "config/motion_controller.toml"} • Generated: {formatDate(viewingReport.generated_at)}
+                        Target:{" "}
+                        {asArray<string>(selectedPatch?.affected_files)[0] ||
+                          selectedPatch?.target_file ||
+                          "No target file"}{" "}
+                        • Generated: {formatDate(viewingReport.generated_at)}
                       </p>
                     </div>
 
                     <div className="space-y-2">
-                      <h5 className="text-xs font-semibold text-[var(--color-fg-muted)] uppercase tracking-wider">1. Differential Code Mutation Matrix</h5>
+                      <h5 className="text-xs font-semibold text-[var(--color-fg-muted)] uppercase tracking-wider">
+                        1. Unified Diff Candidate
+                      </h5>
                       <div className="rounded-md border border-[var(--color-border-default)] bg-[#07090e] p-3 text-xs">
                         <pre className="font-mono text-xs text-zinc-300 leading-relaxed overflow-x-auto whitespace-pre">
-{`--- a/${selectedPatch?.target_file || "config/motion_controller.toml"}
-+++ b/${selectedPatch?.target_file || "config/motion_controller.toml"}
-@@ -10,3 +10,3 @@
- [controller]
--detection_batch_window_ms = 85
-+detection_batch_window_ms = 25
- sync_timeout_ms = 500`}
+                          {toText(
+                            selectedPatch?.unified_diff ?? selectedPatch?.diff,
+                            "No unified diff candidate recorded for this incident."
+                          )}
                         </pre>
                       </div>
                     </div>
 
                     <div className="space-y-2">
-                      <h5 className="text-xs font-semibold text-[var(--color-fg-muted)] uppercase tracking-wider">2. Safety Assertion Matrix (9 Invariant Gates)</h5>
+                      <h5 className="text-xs font-semibold text-[var(--color-fg-muted)] uppercase tracking-wider">
+                        2. Safety Assertion Matrix (9 Invariant Gates)
+                      </h5>
                       <div className="p-3.5 rounded-md bg-[var(--color-canvas-inset)] border border-[var(--color-border-default)]/60 text-xs leading-relaxed text-[var(--color-fg-default)]">
-                        All 9 digital-twin invariant safety gates passed verification. AST check detected 0 forbidden syscalls or unconstrained state alterations.
+                        {verifiedReport
+                          ? `Verified patch passed ${gatesPassed} of 9 invariant gates.`
+                          : "NOT_VERIFIED — No patch candidate passed all 9 invariant gates."}
                       </div>
                     </div>
                   </div>
@@ -2083,7 +2294,7 @@ function ReportsPageContent() {
                     <div className="border-b border-[var(--color-border-default)] pb-4">
                       <div className="flex items-center justify-between">
                         <span className="text-[11px] font-mono text-[var(--color-danger-fg)] tracking-widest uppercase font-semibold">
-                          Compliance & Security Audit Certificate
+                          Compliance &amp; Security Audit Record
                         </span>
                         <button
                           onClick={() => window.print()}
@@ -2092,23 +2303,40 @@ function ReportsPageContent() {
                           <ExternalLink className="h-3.5 w-3.5" /> Print
                         </button>
                       </div>
-                      <h3 className="text-lg font-bold text-[var(--color-fg-default)] mt-2">Compliance & Security Audit Verification</h3>
+                      <h3 className="text-lg font-bold text-[var(--color-fg-default)] mt-2">
+                        Compliance &amp; Security Audit Verification
+                      </h3>
                       <p className="text-xs text-[var(--color-fg-muted)] font-mono mt-1">
-                        Incident: {viewingReport.incident_id} • Cryptographic Digest: 40b88cd6d42e047a51a6f6ce704ab4936d204629
+                        Incident: {viewingReport.incident_id} • Package Digest:{" "}
+                        {viewingReportData?.patch_package_checksum_sha256 || "NOT_PACKAGED"}
                       </p>
                     </div>
 
                     <div className="space-y-2">
-                      <h5 className="text-xs font-semibold text-[var(--color-fg-muted)] uppercase tracking-wider">1. Evidence Grounding & Chain of Custody</h5>
+                      <h5 className="text-xs font-semibold text-[var(--color-fg-muted)] uppercase tracking-wider">
+                        1. Evidence Grounding &amp; Chain of Custody
+                      </h5>
                       <div className="p-3.5 rounded-md bg-[var(--color-canvas-inset)] border border-[var(--color-border-default)]/60 text-xs leading-relaxed text-[var(--color-fg-default)]">
-                        Total evidence items: <strong>{viewingReportData?.evidence_summary?.total_evidence_items ?? 18} observed</strong> | Required items: <strong>{viewingReportData?.evidence_summary?.required_evidence_items ?? 14}</strong>. Zero unauthorized network egress or state tamper detected.
+                        Total evidence items:{" "}
+                        <strong>
+                          {viewingReportData?.evidence_summary?.total_evidence_items ?? 0} observed
+                        </strong>{" "}
+                        | Required items:{" "}
+                        <strong>
+                          {viewingReportData?.evidence_summary?.required_evidence_items ?? 0}
+                        </strong>{" "}
+                        | Missing required: <strong>{missingEvidence.length}</strong>.
                       </div>
                     </div>
 
                     <div className="space-y-2">
-                      <h5 className="text-xs font-semibold text-[var(--color-fg-muted)] uppercase tracking-wider">2. 9-Gate Regulatory Invariant Audit Matrix</h5>
+                      <h5 className="text-xs font-semibold text-[var(--color-fg-muted)] uppercase tracking-wider">
+                        2. 9-Gate Regulatory Invariant Audit Matrix
+                      </h5>
                       <div className="p-3.5 rounded-md bg-[var(--color-canvas-inset)] border border-[var(--color-border-default)]/60 text-xs leading-relaxed text-[var(--color-fg-default)]">
-                        All 9 invariant gates verified COMPLIANT under safe mutation, non-recurrence, and state restoration constraints.
+                        {verifiedReport
+                          ? `${gatesPassed} of 9 invariant gates verified PASS for ${selectedPatchId || "candidate"}.`
+                          : "NOT_PERFORMED / NOT_VERIFIED — No verified invariant gate matrix recorded."}
                       </div>
                     </div>
                   </div>

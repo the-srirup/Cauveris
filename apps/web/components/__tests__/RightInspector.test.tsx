@@ -1,6 +1,6 @@
 import { render, screen, fireEvent } from "@testing-library/react";
 import * as React from "react";
-import { vi, describe, it, expect } from "vitest";
+import { vi, describe, it, expect, beforeEach } from "vitest";
 
 // Mock lucide-react icons - all icons used by RightInspector
 vi.mock('lucide-react', () => {
@@ -19,30 +19,35 @@ vi.mock('lucide-react', () => {
   return mocks;
 });
 
+const defaultShellState = {
+  inspectorOpen: true,
+  inspectorMode: "evidence" as const,
+  inspectorData: {
+    mode: "evidence" as const,
+    evidenceId: "ev-001",
+    evidenceData: {
+      id: "ev-001",
+      name: "config/inference.yaml",
+      type: "YAML",
+      path: "config/inference.yaml",
+      size: 1024,
+      checksum: "abc123def456",
+      status: "OBSERVED",
+      is_required: true,
+      ingested_at: new Date().toISOString(),
+      confidence: 0.9,
+    },
+  },
+};
+
+let mockShellState: any = defaultShellState;
+
 // Mock all dependencies before importing the component
 vi.mock("@/lib/useShell", () => ({
   useShell: () => ({
-    state: {
-      inspectorOpen: true,
-      inspectorMode: "evidence",
-      inspectorData: {
-        mode: "evidence",
-        evidenceId: "ev-001",
-        evidenceData: {
-          id: "ev-001",
-          name: "config/inference.yaml",
-          type: "YAML",
-          path: "config/inference.yaml",
-          size: 1024,
-          checksum: "abc123def456",
-          status: "OBSERVED",
-          is_required: true,
-          ingested_at: new Date().toISOString(),
-          confidence: 0.9,
-        },
-      },
-    },
+    state: mockShellState,
     closeInspector: vi.fn(),
+    setInspectorDockPosition: vi.fn(),
   }),
   ShellProvider: ({ children }: { children: React.ReactNode }) => <>{children}</>,
 }));
@@ -98,6 +103,10 @@ import { RightInspector } from "@/components/RightInspector";
 import { ShellProvider } from "@/lib/useShell";
 
 describe("RightInspector", () => {
+  beforeEach(() => {
+    mockShellState = defaultShellState;
+  });
+
   it("renders when inspector is open", () => {
     render(
       <ShellProvider>
@@ -116,7 +125,7 @@ describe("RightInspector", () => {
     expect(screen.getByText("Evidence Item")).toBeInTheDocument();
   });
 
-  it("renders four tabs", () => {
+  it("renders inspector tabs", () => {
     render(
       <ShellProvider>
         <RightInspector />
@@ -128,7 +137,7 @@ describe("RightInspector", () => {
     expect(screen.getByRole("tab", { name: /evidence/i })).toBeInTheDocument();
   });
 
-  it("shows provenance panel by default", () => {
+  it("shows provenance panel sections", () => {
     render(
       <ShellProvider>
         <RightInspector />
@@ -140,33 +149,24 @@ describe("RightInspector", () => {
     expect(screen.getByText("Checksums")).toBeInTheDocument();
   });
 
-  it("switches tabs correctly", () => {
+  it("switches tabs without error", () => {
     render(
       <ShellProvider>
         <RightInspector />
       </ShellProvider>
     );
-    // With our mock, tabs don't actually switch content - they just render
-    // Verify all tab triggers exist
-    expect(screen.getByRole("tab", { name: /provenance/i })).toBeInTheDocument();
-    expect(screen.getByRole("tab", { name: /confidence/i })).toBeInTheDocument();
-    expect(screen.getByRole("tab", { name: /related/i })).toBeInTheDocument();
-    expect(screen.getByRole("tab", { name: /evidence/i })).toBeInTheDocument();
-    // Click a tab (mock doesn't actually switch panels)
     fireEvent.click(screen.getByRole("tab", { name: /confidence/i }));
-    // Just verify the click doesn't error
-    expect(true).toBeTruthy();
+    expect(screen.getByRole("tab", { name: /confidence/i })).toBeInTheDocument();
   });
 
-  it("shows evidence data in provenance tab", () => {
+  it("shows real evidence data in provenance and header", () => {
     render(
       <ShellProvider>
         <RightInspector />
       </ShellProvider>
     );
-    expect(screen.getByText("config/inference.yaml")).toBeInTheDocument();
-    const yamlElements = screen.getAllByText("YAML");
-    expect(yamlElements.length).toBeGreaterThanOrEqual(1);
+    expect(screen.getAllByText("config/inference.yaml").length).toBeGreaterThanOrEqual(1);
+    expect(screen.getAllByText("YAML").length).toBeGreaterThanOrEqual(1);
     expect(screen.getByText("abc123def456")).toBeInTheDocument();
   });
 
@@ -179,13 +179,43 @@ describe("RightInspector", () => {
     expect(screen.getByLabelText("Close inspector")).toBeInTheDocument();
   });
 
-  it("does not render when inspector is closed", () => {
-    const { rerender } = render(
+  it("does not fabricate checksums, confidence, related entities, or file contents when absent", () => {
+    mockShellState = {
+      inspectorOpen: true,
+      inspectorMode: "evidence",
+      inspectorData: {
+        mode: "evidence",
+        evidenceId: "ev-empty",
+        evidenceData: {
+          id: "ev-empty",
+          name: "config/payments.toml",
+        },
+      },
+    };
+    const { container } = render(
       <ShellProvider>
         <RightInspector />
       </ShellProvider>
     );
-    // Remount with closed state would require different mock
-    expect(screen.getByRole("complementary")).toBeInTheDocument();
+    const text = container.textContent || "";
+    expect(text).not.toContain("40b88cd6d42e047a51a6f6ce704ab493");
+    expect(text).not.toContain("payments-gateway");
+    expect(text).not.toContain("pg-orders.internal");
+    expect(text).not.toContain("98.5%");
+    expect(text).not.toContain("max_connections = 10");
+    expect(screen.getByText(/SHA-256: UNRECORDED/i)).toBeInTheDocument();
+  });
+
+  it("does not render when inspector is closed", () => {
+    mockShellState = {
+      ...defaultShellState,
+      inspectorOpen: false,
+    };
+    render(
+      <ShellProvider>
+        <RightInspector />
+      </ShellProvider>
+    );
+    expect(screen.queryByRole("complementary")).not.toBeInTheDocument();
   });
 });

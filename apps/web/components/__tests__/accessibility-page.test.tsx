@@ -386,8 +386,9 @@ describe('Accessibility Audit - Page Components', () => {
       expect(screen.getByRole('heading', { name: 'Ghost Lab', level: 1 })).toBeInTheDocument();
     });
 
-    it('should have accessible branch selector tabs', () => {
+    it('should have accessible branch selector tabs', async () => {
       render(<GhostLab />);
+      await screen.findByRole('button', { name: /branch:/i });
       const buttons = screen.getAllByRole('button');
       const branchButtons = buttons.filter(b => b.textContent?.includes('Branch') || b.textContent?.includes('exp-'));
       expect(branchButtons.length).toBeGreaterThan(0);

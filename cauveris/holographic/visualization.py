@@ -514,6 +514,12 @@ class VisualizationDataGenerator:
         # always wins over the defaults, and the defaults are the pessimistic
         # ones: an unlabelled reconstruction is reported as synthetic, never
         # as verified.
+        fault_diagnostics = self._compute_fault_diagnostics(
+            viz.bulk_nodes,
+            viz.bulk_edges,
+            viz.anomalies,
+            viz.ambiguity_regions,
+        )
         viz.metadata = {
             **default_provenance(),
             "overall_fidelity": reconstruction.overall_fidelity,
@@ -522,6 +528,7 @@ class VisualizationDataGenerator:
             "num_ambiguity_regions": len(reconstruction.ambiguity_regions),
             "time_window_ns": reconstruction.time_window_ns,
             "generation_timestamp_ns": self.timestamp_ns,
+            "fault_diagnostics": fault_diagnostics,
         }
         if provenance:
             viz.metadata.update(provenance)
@@ -623,8 +630,30 @@ class VisualizationDataGenerator:
                     "thickness": thickness,
                     "color": color,
                     "latency_ms": edge.latency_ms,
-                    "source_health": 1.0 - max(src_state.cpu_usage, src_state.error_rate * 5),
-                    "target_health": 1.0 - max(tgt_state.cpu_usage, tgt_state.error_rate * 5),
+                    "source_health": max(
+                        0.0,
+                        min(
+                            1.0,
+                            1.0
+                            - max(
+                                src_state.cpu_usage,
+                                src_state.memory_usage,
+                                min(1.0, src_state.error_rate),
+                            ),
+                        ),
+                    ),
+                    "target_health": max(
+                        0.0,
+                        min(
+                            1.0,
+                            1.0
+                            - max(
+                                tgt_state.cpu_usage,
+                                tgt_state.memory_usage,
+                                min(1.0, tgt_state.error_rate),
+                            ),
+                        ),
+                    ),
                 }
                 edges.append(edge_data)
 
@@ -644,6 +673,187 @@ class VisualizationDataGenerator:
                 edges.append(edge_data)
 
         return edges
+
+    def _compute_fault_diagnostics(
+        self,
+        bulk_nodes: List[Dict[str, Any]],
+        bulk_edges: List[Dict[str, Any]],
+        anomalies: List[Dict[str, Any]],
+        ambiguity_regions: List[Dict[str, Any]],
+    ) -> Dict[str, Any]:
+        """Compute graph-theoretic root-cause ranking and fault propagation paths."""
+        degraded_threshold = 0.75
+        critical_threshold = 0.40
+
+        nodes_by_id: Dict[str, Dict[str, Any]] = {
+            str(n["id"]): n for n in bulk_nodes if isinstance(n, dict) and n.get("id")
+        }
+        outgoing: Dict[str, List[Tuple[str, float]]] = {nid: [] for nid in nodes_by_id}
+        incoming: Dict[str, List[str]] = {nid: [] for nid in nodes_by_id}
+        seen_edges: set[Tuple[str, str]] = set()
+
+        for edge in bulk_edges:
+            if not isinstance(edge, dict):
+                continue
+            src = str(edge.get("source", ""))
+            tgt = str(edge.get("target", ""))
+            if src in nodes_by_id and tgt in nodes_by_id and src != tgt and (src, tgt) not in seen_edges:
+                seen_edges.add((src, tgt))
+                lat = float(edge.get("latency_ms", 0.0) or 0.0)
+                outgoing[src].append((tgt, lat))
+                incoming[tgt].append(src)
+
+        anomalies_by_comp: Dict[str, List[Dict[str, Any]]] = {nid: [] for nid in nodes_by_id}
+        for anom in anomalies or []:
+            if not isinstance(anom, dict):
+                continue
+            comp = str(anom.get("component", ""))
+            if comp in anomalies_by_comp:
+                anomalies_by_comp[comp].append(anom)
+
+        def _reachable(start: str, adj: Dict[str, List[str]]) -> List[str]:
+            visited: set[str] = set()
+            queue: List[str] = list(adj.get(start, []))
+            while queue:
+                cur = queue.pop(0)
+                if cur in visited or cur == start:
+                    continue
+                visited.add(cur)
+                for nxt in adj.get(cur, []):
+                    if nxt not in visited:
+                        queue.append(nxt)
+            return sorted(visited)
+
+        out_ids = {nid: [t for t, _ in nbrs] for nid, nbrs in outgoing.items()}
+        total_other = max(1, len(nodes_by_id) - 1)
+        candidates: List[Dict[str, Any]] = []
+        degraded_count = 0
+        critical_count = 0
+
+        for nid, node in nodes_by_id.items():
+            health = float(node.get("health", 1.0) or 0.0)
+            degradation = max(0.0, min(1.0, 1.0 - health))
+            if health < degraded_threshold:
+                degraded_count += 1
+            if health < critical_threshold:
+                critical_count += 1
+
+            confidence = max(0.0, min(1.0, float(node.get("confidence", 0.0) or 0.0)))
+            config_changed = bool(node.get("config_changed", False))
+            comp_anoms = anomalies_by_comp.get(nid, [])
+            max_anom_score = max(
+                (float(a.get("score", 0.0) or 0.0) for a in comp_anoms), default=0.0
+            )
+            max_anom_norm = max(0.0, min(1.0, max_anom_score))
+
+            upstream_all = _reachable(nid, incoming)
+            downstream_all = _reachable(nid, out_ids)
+            upstream_degraded = [
+                u for u in upstream_all if float(nodes_by_id[u].get("health", 1.0)) < degraded_threshold
+            ]
+            downstream_degraded = [
+                d for d in downstream_all if float(nodes_by_id[d].get("health", 1.0)) < degraded_threshold
+            ]
+
+            upstream_origin_factor = 1.0 / (1.0 + len(upstream_degraded))
+            blast_radius_ratio = len(downstream_degraded) / total_other
+            is_faulty = degradation > 0.05 or len(comp_anoms) > 0 or config_changed
+
+            raw_score = (
+                0.38 * degradation
+                + (0.24 * upstream_origin_factor if is_faulty else 0.0)
+                + 0.18 * max_anom_norm
+                + 0.12 * blast_radius_ratio
+                + (0.08 if config_changed else 0.0)
+            )
+            # Confidence calibration: modestly damp unverified guesses without erasing real faults
+            score = max(0.0, min(1.0, raw_score * (0.7 + 0.3 * confidence)))
+
+            reasons: List[str] = [f"health {round(health * 100)}%"]
+            if comp_anoms:
+                reasons.append(f"{len(comp_anoms)} anomal{'y' if len(comp_anoms) == 1 else 'ies'}")
+            if is_faulty:
+                reasons.append(f"{len(upstream_degraded)} degraded upstream")
+            if downstream_degraded:
+                reasons.append(f"impacts {len(downstream_degraded)} downstream")
+            if config_changed:
+                reasons.append("config changed")
+
+            candidates.append(
+                {
+                    "component_id": nid,
+                    "name": str(node.get("name") or nid),
+                    "type": str(node.get("type") or "service"),
+                    "health": round(health, 4),
+                    "degradation": round(degradation, 4),
+                    "confidence": round(confidence, 4),
+                    "config_changed": config_changed,
+                    "anomaly_count": len(comp_anoms),
+                    "max_anomaly_score": round(max_anom_score, 4),
+                    "upstream_degraded": upstream_degraded,
+                    "downstream_affected": downstream_degraded,
+                    "blast_radius_ratio": round(blast_radius_ratio, 4),
+                    "root_cause_score": round(score, 4),
+                    "rationale": " · ".join(reasons),
+                }
+            )
+
+        candidates.sort(
+            key=lambda c: (c["root_cause_score"], c["degradation"], c["anomaly_count"]),
+            reverse=True,
+        )
+
+        # Build directed fault propagation chains from top degraded origin candidates
+        propagation_paths: List[Dict[str, Any]] = []
+        seen_path_keys: set[Tuple[str, ...]] = set()
+        for cand in candidates[:5]:
+            root_id = cand["component_id"]
+            if not cand["downstream_affected"]:
+                continue
+            # DFS bounded to depth 6 for degraded cascades
+            stack: List[Tuple[str, List[str], float, float]] = [
+                (root_id, [root_id], 0.0, float(nodes_by_id[root_id].get("health", 1.0)))
+            ]
+            while stack and len(propagation_paths) < 6:
+                cur, path, acc_lat, min_h = stack.pop()
+                degraded_next = [
+                    (nxt, lat)
+                    for nxt, lat in outgoing.get(cur, [])
+                    if nxt not in path
+                    and float(nodes_by_id[nxt].get("health", 1.0)) < degraded_threshold
+                ]
+                if not degraded_next and len(path) >= 2:
+                    key = tuple(path)
+                    if key not in seen_path_keys:
+                        seen_path_keys.add(key)
+                        propagation_paths.append(
+                            {
+                                "root": path[0],
+                                "terminal": path[-1],
+                                "nodes": path,
+                                "hop_count": len(path) - 1,
+                                "total_latency_ms": round(acc_lat, 2),
+                                "min_health": round(min_h, 4),
+                            }
+                        )
+                elif len(path) < 6:
+                    for nxt, lat in degraded_next:
+                        nxt_h = float(nodes_by_id[nxt].get("health", 1.0))
+                        stack.append((nxt, path + [nxt], acc_lat + lat, min(min_h, nxt_h)))
+
+        blind_spots = sum(
+            1
+            for reg in (ambiguity_regions or [])
+            if isinstance(reg, dict) and str(reg.get("severity", "")).lower() in ("medium", "high")
+        )
+
+        return {
+            "root_cause_candidates": candidates,
+            "propagation_paths": propagation_paths,
+            "degraded_count": degraded_count,
+            "critical_count": critical_count,
+            "unobserved_blind_spots": blind_spots,
+        }
 
     def _generate_boundary_layers(
         self,

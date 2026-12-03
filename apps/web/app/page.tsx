@@ -589,7 +589,7 @@ function MissionControlContent() {
         render: (row: Incident) => {
           const isActive = row.id === incidentId;
           return isActive ? (
-            <span className="text-[10px] px-2 py-0.5 border border-[var(--color-border-default,#d9e0e7)] bg-[var(--color-canvas-subtle,#f8f9fa)] text-zinc-100 font-bold rounded-[var(--radius-sm,4px)]">
+            <span className="text-[10px] px-2 py-0.5 bg-[var(--color-accent-subtle)] text-[var(--color-accent-fg)] font-semibold rounded-[var(--radius-sm,4px)]">
               ACTIVE
             </span>
           ) : (
@@ -738,7 +738,7 @@ function MissionControlContent() {
       {/* Actionable Error Display */}
       {actionableError && (
         <div
-          className="p-3 bg-rose-50 border border-rose-200 rounded-[var(--radius-md,6px)] dark:bg-rose-950/30 dark:border-rose-800 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3 text-xs"
+          className="p-3 bg-[var(--color-danger-subtle)] shadow-[var(--elevation-tile)] rounded-[var(--radius-md,6px)] flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3 text-xs"
           role="alert"
         >
           <div className="flex items-start gap-2.5">

@@ -27,7 +27,7 @@ async function signIn(page: any): Promise<void> {
   await page.locator("#password").fill("Operator123456!");
   await page.getByRole("button", { name: /sign in/i }).click();
   await expect(page).toHaveURL(/\/workspace/);
-  await expect(page.getByRole("heading", { name: "Workspace", exact: true })).toBeVisible({ timeout: 15_000 });
+  await expect(page.getByRole("heading", { name: /Project Studio|Workspace/i }).first()).toBeVisible({ timeout: 15_000 });
 }
 
 test("real upload observes stages and exposes the verified repair", async ({ page }) => {
@@ -67,7 +67,7 @@ test("real upload observes stages and exposes the verified repair", async ({ pag
       page.getByText(/Investigation pipeline completed successfully/i).first(),
     ).toBeVisible({ timeout: 150_000 });
 
-    await page.locator('a[href="/evidence-vault"]').click();
+    await page.locator('a[href="/evidence-vault"]').first().click();
     await expect(page.getByText(/Artifacts Indexed|forensic evidence/i).first()).toBeVisible();
     await page.goto("/reports");
     await expect(page.getByText(/Verification|Repair|Report/i).first()).toBeVisible();

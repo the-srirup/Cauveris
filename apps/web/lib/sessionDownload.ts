@@ -6,10 +6,14 @@ export interface ExportedSessionResult {
 }
 
 /**
- * Build a `cauveris-session/v1` archive for an incident and trigger browser download.
+ * Build a `cauveris-session/v2` (default) or `v1` archive for an incident and
+ * trigger browser download.
  */
-export async function exportAndDownloadSession(incidentId: string): Promise<ExportedSessionResult> {
-  const built = await api.buildSession(incidentId);
+export async function exportAndDownloadSession(
+  incidentId: string,
+  formatVersion: 1 | 2 = 2
+): Promise<ExportedSessionResult> {
+  const built = await api.buildSession(incidentId, formatVersion);
   const { blob, filename } = await api.downloadSession(incidentId);
 
   const url = window.URL.createObjectURL(blob);

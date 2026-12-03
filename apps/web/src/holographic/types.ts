@@ -218,6 +218,40 @@ export interface ProvenanceWarning {
   remediation: string;
 }
 
+export interface RootCauseCandidate {
+  component_id: string;
+  name: string;
+  type: string;
+  health: number;
+  degradation: number;
+  confidence: number;
+  config_changed: boolean;
+  anomaly_count: number;
+  max_anomaly_score: number;
+  upstream_degraded: string[];
+  downstream_affected: string[];
+  blast_radius_ratio: number;
+  root_cause_score: number;
+  rationale: string;
+}
+
+export interface PropagationPath {
+  root: string;
+  terminal: string;
+  nodes: string[];
+  hop_count: number;
+  total_latency_ms: number;
+  min_health: number;
+}
+
+export interface FaultDiagnostics {
+  root_cause_candidates: RootCauseCandidate[];
+  propagation_paths: PropagationPath[];
+  degraded_count: number;
+  critical_count: number;
+  unobserved_blind_spots: number;
+}
+
 export interface VisualizationMetadata {
   overall_fidelity: number;
   boundary_residual: number;
@@ -225,6 +259,10 @@ export interface VisualizationMetadata {
   num_ambiguity_regions: number;
   time_window_ns: number;
   generation_timestamp_ns: number;
+  fault_diagnostics?: FaultDiagnostics;
+  compute_backend_requested?: string;
+  compute_backend_used?: string;
+  gpu_available?: boolean;
 
   // --- Evidence provenance (Phase 1: sparse-bundle resilience) ---
   // Optional because older backends and the Next.js mock route predate them;
@@ -312,6 +350,12 @@ export interface CausalGraph {
 export interface TemporalFrame {
   stageId: string;
   timestamp: number;
+  relativeTimeS?: number;
+  windowRelativeS?: [number, number];
+  eventCount?: number;
+  fidelity?: number;
+  boundaryResidual?: number;
+  status?: string;
   nodes: CausalNode[];
   links: CausalLink[];
   phaseMap?: Float32Array;

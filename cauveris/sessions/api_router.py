@@ -26,6 +26,7 @@ from fastapi import (
     Depends,
     File,
     HTTPException,
+    Query,
     Request,
     UploadFile,
 )
@@ -303,6 +304,7 @@ async def import_session_package(
 async def build_session_package(
     request: Request,
     incident_id: str,
+    format_version: int = Query(default=1, ge=1, le=2),
     user_data: tuple = Depends(get_current_user),
 ) -> Dict[str, Any]:
     """
@@ -325,6 +327,7 @@ async def build_session_package(
             incident,
             user_id=user_data[0],
             org_id=user_data[1],
+            format_version=format_version,
         )
     except Exception as exc:
         logger.exception(f"Session build failed for incident {incident_id}")

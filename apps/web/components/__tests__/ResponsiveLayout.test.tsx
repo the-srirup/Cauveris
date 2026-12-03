@@ -117,7 +117,7 @@ describe("Responsive Layout & Dynamic Sidebar Expansion", () => {
     vi.useRealTimers();
   });
 
-  it("1. renders the sidebar in expanded state initially", () => {
+  it("1. renders the sidebar in collapsed icon-rail state initially", () => {
     render(
       <ShellProvider>
         <ShellLayout>
@@ -127,15 +127,15 @@ describe("Responsive Layout & Dynamic Sidebar Expansion", () => {
     );
 
     const sidebar = screen.getByRole("complementary", { name: /sidebar/i });
-    expect(sidebar).toHaveAttribute("data-collapsed", "false");
-    expect(sidebar).toHaveClass("w-60");
+    expect(sidebar).toHaveAttribute("data-collapsed", "true");
+    expect(sidebar).toHaveClass("w-16");
 
     const grid = document.getElementById("cauveris-shell-grid");
-    expect(grid).toHaveAttribute("data-sidebar-collapsed", "false");
-    expect(grid?.style.getPropertyValue("--shell-sidebar-current-width")).toBe("240px");
+    expect(grid).toHaveAttribute("data-sidebar-collapsed", "true");
+    expect(grid?.style.getPropertyValue("--shell-sidebar-current-width")).toBe("64px");
   });
 
-  it("2. main content uses the reduced available width when expanded", () => {
+  it("2. main content uses full available width when icon rail is collapsed", () => {
     render(
       <ShellProvider>
         <ShellLayout>
@@ -145,17 +145,17 @@ describe("Responsive Layout & Dynamic Sidebar Expansion", () => {
     );
 
     const sidebarCol = document.getElementById("shell-sidebar-col");
-    expect(sidebarCol?.style.width).toBe("240px");
+    expect(sidebarCol?.style.width).toBe("64px");
 
     const grid = document.getElementById("cauveris-shell-grid");
     expect(grid?.style.gridTemplateColumns).toContain("var(--shell-sidebar-current-width)");
-    expect(grid?.style.getPropertyValue("--shell-sidebar-current-width")).toBe("240px");
+    expect(grid?.style.getPropertyValue("--shell-sidebar-current-width")).toBe("64px");
 
     const main = screen.getByRole("main");
     expect(main).toHaveClass("lg:col-start-2");
   });
 
-  it("3. sidebar can be collapsed via the toggle button", () => {
+  it("3. sidebar can be expanded via the toggle button", () => {
     render(
       <ShellProvider>
         <ShellLayout>
@@ -164,15 +164,15 @@ describe("Responsive Layout & Dynamic Sidebar Expansion", () => {
       </ShellProvider>
     );
 
-    const toggleBtn = screen.getByLabelText("Collapse sidebar");
+    const toggleBtn = screen.getByLabelText("Expand sidebar");
     fireEvent.click(toggleBtn);
 
     const sidebar = screen.getByRole("complementary", { name: /sidebar/i });
-    expect(sidebar).toHaveAttribute("data-collapsed", "true");
-    expect(sidebar).toHaveClass("w-16");
+    expect(sidebar).toHaveAttribute("data-collapsed", "false");
+    expect(sidebar).toHaveClass("w-60");
   });
 
-  it("4. main content expands leftward after collapse", () => {
+  it("4. main content expands leftward when sidebar collapses back", () => {
     render(
       <ShellProvider>
         <ShellLayout>
@@ -181,11 +181,13 @@ describe("Responsive Layout & Dynamic Sidebar Expansion", () => {
       </ShellProvider>
     );
 
-    // Initial state
+    // Expand first, then collapse back to slim icon rail
     const grid = document.getElementById("cauveris-shell-grid");
+    expect(grid?.style.getPropertyValue("--shell-sidebar-current-width")).toBe("64px");
+
+    fireEvent.click(screen.getByLabelText("Expand sidebar"));
     expect(grid?.style.getPropertyValue("--shell-sidebar-current-width")).toBe("240px");
 
-    // Collapse
     const toggleBtn = screen.getByLabelText("Collapse sidebar");
     fireEvent.click(toggleBtn);
 
@@ -203,9 +205,6 @@ describe("Responsive Layout & Dynamic Sidebar Expansion", () => {
         </ShellLayout>
       </ShellProvider>
     );
-
-    const toggleBtn = screen.getByLabelText("Collapse sidebar");
-    fireEvent.click(toggleBtn);
 
     const sidebar = screen.getByRole("complementary", { name: /sidebar/i });
     const sidebarCol = document.getElementById("shell-sidebar-col");
@@ -229,10 +228,6 @@ describe("Responsive Layout & Dynamic Sidebar Expansion", () => {
         </ShellLayout>
       </ShellProvider>
     );
-
-    // Collapse
-    const collapseBtn = screen.getByLabelText("Collapse sidebar");
-    fireEvent.click(collapseBtn);
 
     const grid = document.getElementById("cauveris-shell-grid");
     expect(grid?.style.getPropertyValue("--shell-sidebar-current-width")).toBe("64px");
@@ -264,10 +259,10 @@ describe("Responsive Layout & Dynamic Sidebar Expansion", () => {
       fireEvent.click(btn);
     }
 
-    // After an even number of toggles (10), should be back to expanded (240px)
-    expect(grid?.style.getPropertyValue("--shell-sidebar-current-width")).toBe("240px");
+    // After an even number of toggles (10), should be back to collapsed icon rail (64px)
+    expect(grid?.style.getPropertyValue("--shell-sidebar-current-width")).toBe("64px");
     const sidebar = screen.getByRole("complementary", { name: /sidebar/i });
-    expect(sidebar).toHaveAttribute("data-collapsed", "false");
+    expect(sidebar).toHaveAttribute("data-collapsed", "true");
   });
 
   it("8. route navigation does not reset the state unexpectedly", () => {
@@ -281,9 +276,9 @@ describe("Responsive Layout & Dynamic Sidebar Expansion", () => {
       </ShellProvider>
     );
 
-    // Collapse sidebar
-    fireEvent.click(screen.getByLabelText("Collapse sidebar"));
-    expect(capturedState.isNavCollapsed).toBe(true);
+    // Expand sidebar
+    fireEvent.click(screen.getByLabelText("Expand sidebar"));
+    expect(capturedState.isNavCollapsed).toBe(false);
 
     // Simulate route navigation by rendering new children within same provider
     rerender(
@@ -295,9 +290,9 @@ describe("Responsive Layout & Dynamic Sidebar Expansion", () => {
       </ShellProvider>
     );
 
-    expect(capturedState.isNavCollapsed).toBe(true);
+    expect(capturedState.isNavCollapsed).toBe(false);
     const grid = document.getElementById("cauveris-shell-grid");
-    expect(grid?.style.getPropertyValue("--shell-sidebar-current-width")).toBe("64px");
+    expect(grid?.style.getPropertyValue("--shell-sidebar-current-width")).toBe("240px");
   });
 
   it("9. the right inspector does not overlap the central content", () => {
@@ -396,8 +391,8 @@ describe("Responsive Layout & Dynamic Sidebar Expansion", () => {
       </ShellProvider>
     );
 
-    // Collapse sidebar
-    fireEvent.click(screen.getByLabelText("Collapse sidebar"));
+    // Expand sidebar
+    fireEvent.click(screen.getByLabelText("Expand sidebar"));
 
     // Before transition completes (e.g. 100ms)
     act(() => {
@@ -427,10 +422,10 @@ describe("Responsive Layout & Dynamic Sidebar Expansion", () => {
     );
 
     const grid = document.getElementById("cauveris-shell-grid");
-    expect(grid?.style.getPropertyValue("--shell-sidebar-current-width")).toBe("240px");
+    expect(grid?.style.getPropertyValue("--shell-sidebar-current-width")).toBe("64px");
 
     // Toggle button has accessible focus styling
-    const toggleBtn = screen.getByLabelText("Collapse sidebar");
+    const toggleBtn = screen.getByLabelText("Expand sidebar");
     expect(toggleBtn).toHaveClass("focus-visible:ring-2");
   });
 
@@ -483,12 +478,12 @@ describe("Responsive Layout & Dynamic Sidebar Expansion", () => {
       </ShellProvider>
     );
 
-    fireEvent.click(screen.getByLabelText("Collapse sidebar"));
+    fireEvent.click(screen.getByLabelText("Expand sidebar"));
     act(() => {
       vi.advanceTimersByTime(250);
     });
 
-    fireEvent.click(screen.getByLabelText("Expand sidebar"));
+    fireEvent.click(screen.getByLabelText("Collapse sidebar"));
     act(() => {
       vi.advanceTimersByTime(250);
     });

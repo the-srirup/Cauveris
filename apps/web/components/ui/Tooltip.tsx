@@ -17,8 +17,10 @@ export interface TooltipProps {
   onOpenChange?: (open: boolean) => void;
   /** Show delay in ms */
   delay?: number;
-  /** Additional class names */
+  /** Additional class names for the popup bubble */
   className?: string;
+  /** Additional class names for the trigger wrapper */
+  wrapperClassName?: string;
 }
 
 export const Tooltip = forwardRef<HTMLDivElement, TooltipProps>(
@@ -32,6 +34,7 @@ export const Tooltip = forwardRef<HTMLDivElement, TooltipProps>(
       onOpenChange,
       delay = 200,
       className,
+      wrapperClassName,
       ...props
     },
     ref
@@ -157,16 +160,17 @@ export const Tooltip = forwardRef<HTMLDivElement, TooltipProps>(
       : childElement;
 
     return (
-      <div ref={ref} className="inline-flex items-center relative" {...props}>
+      <div ref={ref} className={`inline-flex items-center relative ${wrapperClassName || ""}`} {...props}>
         {enhancedChild}
         {open && (
           <div
             ref={tooltipRef}
             id={tooltipId.current}
             className={`
-              absolute z-[var(--z-tooltip)]
-              px-2.5 py-1.5 text-[11px] font-medium text-[var(--color-fg-on-emphasis)]
-              bg-[var(--color-fg-subtle)] rounded-[var(--radius-sm)]
+              fixed z-[var(--z-tooltip)]
+              px-3 py-1.5 text-[13.5px] font-medium leading-snug text-[var(--color-fg-default)]
+              bg-[var(--surface-rail,var(--color-canvas-default))] rounded-[var(--radius-md,6px)]
+              shadow-[var(--shadow-lg),inset_0_1px_0_rgba(255,255,255,0.08)]
               whitespace-nowrap pointer-events-none animate-fade-in
               ${className || ""}
             `}
@@ -174,7 +178,7 @@ export const Tooltip = forwardRef<HTMLDivElement, TooltipProps>(
           >
             {content}
             <div
-              className="absolute w-2 h-2 rotate-45 bg-[var(--color-fg-subtle)] pointer-events-none"
+              className="absolute w-2 h-2 rotate-45 bg-[var(--surface-rail,var(--color-canvas-default))] pointer-events-none"
               style={{
                 left: `${arrowPosition.x}px`,
                 top: `${arrowPosition.y}px`,

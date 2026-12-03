@@ -3,8 +3,9 @@ Data model for Cauveris session packages.
 
 A *session package* is a round-trippable snapshot of one whole investigation:
 the evidence bundle, the pipeline stage history, the append-only event log,
-the incident report and any repair packages already built for it.  It is the
-unit of work an operator saves and later resumes.
+the incident report, any repair packages already built for it, and (in v2 /
+engineering-workbench exports) the engineer's lab notebook, timeline bookmarks,
+workbench layout, and named checkpoints.
 
 The format deliberately mirrors the proven ``cauveris-repair-package/v1``
 discipline: a versioned manifest, a per-file SHA-256 table, atomic archive
@@ -20,11 +21,15 @@ from dataclasses import dataclass, field
 from datetime import datetime, timezone
 from typing import Any, Dict, List, Optional
 
-#: Manifest format version, so old archives can declare what they are.
+#: Manifest format identifiers (v1 default for backward compatibility; v2 adds
+#: explicit engineering workbench project state).
 SESSION_MANIFEST_FORMAT = "cauveris-session/v1"
+SESSION_MANIFEST_FORMAT_V2 = "cauveris-session/v2"
+SUPPORTED_SESSION_FORMATS = (SESSION_MANIFEST_FORMAT, SESSION_MANIFEST_FORMAT_V2)
 
 #: Schema version for the manifest body itself.
 SESSION_SCHEMA_VERSION = 1
+SESSION_SCHEMA_VERSION_V2 = 2
 
 #: Canonical in-archive layout.  Every path is relative to the archive root.
 SESSION_MANIFEST_PATH = "session/manifest.yaml"
@@ -34,6 +39,11 @@ SESSION_REPORT_PATH = "session/report/incident_report.json"
 SESSION_PACKAGES_DIR = "session/packages"
 SESSION_ARTIFACTS_DIR = "artifacts"
 SESSION_CHECKSUMS_PATH = "checksums.sha256"
+
+#: Engineering Workbench v2 project state members (optional on import)
+SESSION_PROJECT_STATE_PATH = "session/project/project_state.json"
+SESSION_PROJECT_NOTEBOOK_PATH = "session/project/notebook.md"
+SESSION_PROJECT_CHECKPOINTS_PATH = "session/project/checkpoints.json"
 
 
 class SessionError(Exception):
@@ -48,7 +58,7 @@ class SessionError(Exception):
 
 
 class SessionFormatError(SessionError):
-    """The archive is not a ``cauveris-session/v1`` package."""
+    """The archive is not a supported Cauveris session package."""
 
     code = "session_invalid_format"
 
@@ -119,10 +129,12 @@ class SessionManifest:
     evidence_file_count: int = 0
     stage_count: int = 0
     event_count: int = 0
+    checkpoint_count: int = 0
+    notebook_present: bool = False
     generated_at: str = field(
         default_factory=lambda: datetime.now(timezone.utc).isoformat()
     )
-    generator_version: str = "1.0"
+    generator_version: str = "2.0"
     files: List[SessionManifestEntry] = field(default_factory=list)
     checksum_lines: List[str] = field(default_factory=list)
 
@@ -149,6 +161,8 @@ class SessionManifest:
             "evidence_file_count": self.evidence_file_count,
             "stage_count": self.stage_count,
             "event_count": self.event_count,
+            "checkpoint_count": self.checkpoint_count,
+            "notebook_present": self.notebook_present,
             "generated_at": self.generated_at,
             "generator_version": self.generator_version,
             "files": [entry.to_dict() for entry in self.files],
@@ -190,6 +204,8 @@ class SessionManifest:
             evidence_file_count=int(data.get("evidence_file_count") or 0),
             stage_count=int(data.get("stage_count") or 0),
             event_count=int(data.get("event_count") or 0),
+            checkpoint_count=int(data.get("checkpoint_count") or 0),
+            notebook_present=bool(data.get("notebook_present", False)),
             generated_at=data.get("generated_at", "") or "",
             generator_version=data.get("generator_version", "1.0") or "1.0",
             files=files,
@@ -310,6 +326,8 @@ class SessionImportSummary:
     event_count: int = 0
     repair_package_count: int = 0
     evidence_file_count: int = 0
+    checkpoint_count: int = 0
+    notebook_present: bool = False
     source_incident_id: str = ""
     warnings: List[str] = field(default_factory=list)
 
@@ -326,6 +344,8 @@ class SessionImportSummary:
             "event_count": self.event_count,
             "repair_package_count": self.repair_package_count,
             "evidence_file_count": self.evidence_file_count,
+            "checkpoint_count": self.checkpoint_count,
+            "notebook_present": self.notebook_present,
             "source_incident_id": self.source_incident_id,
             "warnings": list(self.warnings),
         }

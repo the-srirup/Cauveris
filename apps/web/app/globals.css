@@ -28,6 +28,21 @@
   --divider: #30363d; /* Standard 1px neutral border */
   --divider-strong: #484f58; /* Structural high-contrast border */
 
+  /* FORENSIC CONSOLE / INSTRUMENT TOKENS (Semantic, zero raw hex in components) */
+  --surface-console-bg: #0e1117;
+  --surface-console-header: #12161f;
+  --surface-console-chrome: #10141c;
+  --surface-console-toolbar: #0f131a;
+  --surface-console-well: #090c10;
+  --surface-console-recessed: #080b0f;
+  --surface-console-footer: #0a0d13;
+  --surface-console-handle: #0a0d12;
+  --surface-console-border: #272e3a;
+  --surface-console-border-subtle: #1d232e;
+  --console-fg-primary: #e6edf3;
+  --console-fg-secondary: #b1bac4;
+  --console-fg-muted: #7d8590;
+
   /* TEXT */
   --text-primary: #c9d1d9; /* Readable primary text */
   --text-secondary: #8b949e; /* Secondary neutral text */
@@ -35,18 +50,18 @@
   --text-inverse: #0d1117; /* Dark text on bright accents */
   --text-disabled: #484f58; /* Accessible disabled text */
 
-  /* SEMANTIC SIGNALS (Precision Monotone Engineering Tokens) */
-  --signal-observed: #f4f4f5; /* Crisp white-gray */
-  --signal-declared: #e4e4e7; /* Light gray */
-  --signal-derived: #d4d4d8; /* Neutral zinc */
-  --signal-calibrated: #a1a1aa; /* Mid gray */
-  --signal-inferred: #d4d4d8; /* Neutral zinc */
-  --signal-simulated: #a1a1aa; /* Mid gray */
-  --signal-verified: #f4f4f5; /* Light gray */
-  --signal-warning: #a1a1aa; /* Subdued gray */
-  --signal-failure: #e4e4e7; /* Neutral zinc */
-  --signal-unknown: #71717a; /* Subdued gray */
-  --signal-sample: #a1a1aa; /* Neutral gray */
+  /* SEMANTIC PROVENANCE SIGNALS (Calibrated Precision Engineering Palette) */
+  --signal-observed: #e6edf3;    /* Ground-truth observed evidence */
+  --signal-declared: #c9d1d9;    /* Manifest / operator-declared metadata */
+  --signal-derived: #58a6ff;     /* Steel blue: computed / normalized signals */
+  --signal-calibrated: #79c0ff;  /* Light steel blue: clock/sensor calibrated */
+  --signal-inferred: #a371f7;    /* Slate violet: model / causal inference */
+  --signal-simulated: #39c5cf;   /* Teal cyan: counterfactual sandbox output */
+  --signal-verified: #3fb950;    /* Emerald: invariant-verified result */
+  --signal-warning: #d29922;     /* Amber: degraded / partial evidence */
+  --signal-failure: #f85149;     /* Crimson: violated invariant / fault */
+  --signal-unknown: #7d8590;     /* Neutral muted: unverified / missing */
+  --signal-sample: #d29922;      /* Amber: demonstration benchmark data */
 
   /* Core Backgrounds (Graphite Neutral) */
   --color-canvas: var(--canvas);
@@ -138,15 +153,16 @@
   --font-stack: var(--font-sans);
   --font-mono: "Geist Mono", "SFMono-Regular", "Cascadia Code", "Roboto Mono", Consolas, monospace;
 
-  /* Type Scale - Enhanced for comfortable, high-clarity reading across the entire workbench */
-  --text-xs: 13.5px;   --text-xs--line-height: 20px;   --text-xs-lh: 20px;
-  --text-sm: 15px;     --text-sm--line-height: 22px;   --text-sm-lh: 22px;
-  --text-base: 16.5px; --text-base--line-height: 25px; --text-base-lh: 25px;
-  --text-md: 16.5px;   --text-md--line-height: 25px;   --text-md-lh: 25px;
-  --text-lg: 19px;     --text-lg--line-height: 28px;   --text-lg-lh: 28px;
-  --text-xl: 23px;     --text-xl--line-height: 32px;   --text-xl-lh: 32px;
-  --text-2xl: 27px;    --text-2xl--line-height: 36px;  --text-2xl-lh: 36px;
-  --text-3xl: 34px;    --text-3xl--line-height: 44px;  --text-3xl-lh: 44px;
+  /* Precision Engineering Type Scale (+2–3px readability scale; Comfortable opt-in via data-density="comfortable") */
+  --text-2xs: 13px;    --text-2xs--line-height: 18px;  --text-2xs-lh: 18px;
+  --text-xs: 14px;     --text-xs--line-height: 20px;   --text-xs-lh: 20px;
+  --text-sm: 15.5px;   --text-sm--line-height: 22px;   --text-sm-lh: 22px;
+  --text-base: 16.5px; --text-base--line-height: 24px; --text-base-lh: 24px;
+  --text-md: 16.5px;   --text-md--line-height: 24px;   --text-md-lh: 24px;
+  --text-lg: 19px;     --text-lg--line-height: 27px;   --text-lg-lh: 27px;
+  --text-xl: 23px;     --text-xl--line-height: 31px;   --text-xl-lh: 31px;
+  --text-2xl: 27px;    --text-2xl--line-height: 35px;  --text-2xl-lh: 35px;
+  --text-3xl: 34px;    --text-3xl--line-height: 42px;  --text-3xl-lh: 42px;
 
   /* Font Weights */
   --weight-normal: 400;
@@ -185,9 +201,11 @@
   --sidebar-expanded-width: 220px;
   --sidebar-collapsed-width: 56px;
   --active-sidebar-width: 240px;
-  --topbar-height: 54px;
+  --topbar-height: 56px;
+  --workbench-stagerail-height: 48px;
+  --workbench-statusbar-height: 30px;
   --right-inspector-width: 360px;
-  --activity-tray-closed-height: 32px;
+  --activity-tray-closed-height: 26px;
   --activity-tray-expanded-height: 320px;
   --page-padding-x: 24px;
   --page-padding-y: 20px;
@@ -207,7 +225,7 @@
   --duration-fast: 80ms;
   --duration-normal: 120ms;
   --duration-slow: 200ms;
-  --easing-standard: cubic-bezier(0.25, 0.46, 0.45, 0.94);
+  --easing-standard: cubic-bezier(0.2, 0.8, 0.2, 1);
   --easing-emphasized: cubic-bezier(0.05, 0.7, 0.1, 1);
 
   /* Semantic aliases for backward compatibility */
@@ -246,19 +264,19 @@
   --color-accent-amber: var(--color-attention-emphasis);
 
   /* Evidence Type Tokens */
-  --color-evidence-observed: var(--color-fg-muted);
-  --color-evidence-normalized: var(--color-fg-muted);
-  --color-evidence-inferred: var(--color-attention-emphasis);
-  --color-evidence-reconstructed: var(--color-fg-muted);
-  --color-evidence-simulated: var(--color-success-emphasis);
-  --color-evidence-reproduced: var(--color-success-emphasis);
-  --color-evidence-verified: var(--color-success-emphasis);
-  --color-evidence-contradicted: var(--color-danger-emphasis);
-  --color-evidence-unavailable: var(--color-fg-subtle);
+  --color-evidence-observed: var(--signal-observed);
+  --color-evidence-normalized: var(--signal-derived);
+  --color-evidence-inferred: var(--signal-inferred);
+  --color-evidence-reconstructed: var(--signal-calibrated);
+  --color-evidence-simulated: var(--signal-simulated);
+  --color-evidence-reproduced: var(--signal-verified);
+  --color-evidence-verified: var(--signal-verified);
+  --color-evidence-contradicted: var(--signal-failure);
+  --color-evidence-unavailable: var(--signal-unknown);
 
   /* Pipeline Status Tokens */
   --color-pipeline-pending: var(--color-fg-muted);
-  --color-pipeline-running: var(--color-fg-default);
+  --color-pipeline-running: var(--color-accent-fg);
   --color-pipeline-completed: var(--color-success-emphasis);
   --color-pipeline-failed: var(--color-danger-emphasis);
   --color-pipeline-warning: var(--color-attention-emphasis);
@@ -266,22 +284,81 @@
 
   /* Severity Tokens */
   --color-severity-critical: var(--color-danger-emphasis);
-  --color-severity-high: var(--color-danger-emphasis);
+  --color-severity-high: var(--color-danger-fg);
   --color-severity-medium: var(--color-attention-emphasis);
   --color-severity-low: var(--color-fg-muted);
   --color-severity-info: var(--color-fg-muted);
 
   /* Confidence Tokens */
   --color-confidence-veryLow: var(--color-danger-emphasis);
-  --color-confidence-low: var(--color-danger-emphasis);
-  --color-confidence-medium: var(--color-attention-emphasis);
-  --color-confidence-high: var(--color-fg-default);
-  --color-confidence-veryHigh: var(--color-success-emphasis);
+  --color-confidence-low: var(--color-danger-fg);
+  --color-confidence-medium: var(--color-attention-fg);
+  --color-confidence-high: var(--color-accent-fg);
+  --color-confidence-veryHigh: var(--color-success-fg);
 
   /* Dynamic theme variables */
   --color-accent: var(--color-accent-emphasis);
   --color-accent-hover: var(--color-accent-fg);
   --color-accent-dim: var(--color-accent-muted);
+}
+
+/* ============================================================
+   COMFORTABLE DENSITY MODE (Opt-in via data-density="comfortable")
+   ============================================================ */
+
+[data-density="comfortable"] {
+  --text-2xs: 14px;    --text-2xs--line-height: 19px;  --text-2xs-lh: 19px;
+  --text-xs: 15px;     --text-xs--line-height: 21px;   --text-xs-lh: 21px;
+  --text-sm: 16.5px;   --text-sm--line-height: 24px;   --text-sm-lh: 24px;
+  --text-base: 17.5px; --text-base--line-height: 26px; --text-base-lh: 26px;
+  --text-md: 17.5px;   --text-md--line-height: 26px;   --text-md-lh: 26px;
+  --text-lg: 20px;     --text-lg--line-height: 28px;   --text-lg-lh: 28px;
+  --text-xl: 24px;     --text-xl--line-height: 32px;   --text-xl-lh: 32px;
+  --text-2xl: 28px;    --text-2xl--line-height: 36px;  --text-2xl-lh: 36px;
+  --text-3xl: 36px;    --text-3xl--line-height: 44px;  --text-3xl-lh: 44px;
+}
+
+/* ============================================================
+   HIGH-CONTRAST CLEAN DARK THEME SUPPORT
+   ============================================================ */
+
+.dark,
+[data-theme="dark"] {
+  color-scheme: dark;
+  --canvas: #0d1117;
+  --workspace: #161b22;
+  --panel: #161b22;
+  --panel-raised: #1f242c;
+  --panel-recessed: #0d1117;
+  --divider: #30363d;
+  --divider-strong: #484f58;
+
+  --text-primary: #c9d1d9;
+  --text-secondary: #8b949e;
+  --text-tertiary: #6e7681;
+  --text-inverse: #0d1117;
+
+  --color-canvas: #0d1117;
+  --color-canvas-default: #161b22;
+  --color-canvas-subtle: #161b22;
+  --color-canvas-inset: #0d1117;
+  --color-canvas-muted: #21262d;
+
+  --surface-card: #151b23;
+  --surface-rail: #1b222c;
+  --surface-tile: #1e2631;
+  --surface-tile-hover: #252e3c;
+  --surface-well: #0a0e13;
+  --elevation-card: 0 2px 6px rgba(0, 0, 0, 0.35), inset 0 1px 0 rgba(255, 255, 255, 0.045);
+  --elevation-tile: 0 1px 3px rgba(0, 0, 0, 0.28), inset 0 1px 0 rgba(255, 255, 255, 0.04);
+
+  --color-border-default: #30363d;
+  --color-border-muted: #21262d;
+  --color-border-subtle: #30363d;
+
+  --color-fg-default: #c9d1d9;
+  --color-fg-muted: #8b949e;
+  --color-fg-subtle: #6e7681;
 }
 
 /* ============================================================
@@ -318,24 +395,39 @@
   --divider: #d4d4d8;
   --divider-strong: #a1a1aa;
 
+  /* Forensic Console / Instrument Tokens (Daylight) */
+  --surface-console-bg: #ffffff;
+  --surface-console-header: #f6f8fa;
+  --surface-console-chrome: #f1f4f8;
+  --surface-console-toolbar: #f6f8fa;
+  --surface-console-well: #f8fafc;
+  --surface-console-recessed: #f1f5f9;
+  --surface-console-footer: #f6f8fa;
+  --surface-console-handle: #e5e9f0;
+  --surface-console-border: #d4d4d8;
+  --surface-console-border-subtle: #e4e4e7;
+  --console-fg-primary: #18181b;
+  --console-fg-secondary: #3f3f46;
+  --console-fg-muted: #52525b;
+
   --text-primary: #18181b;
   --text-secondary: #52525b;
   --text-tertiary: #71717a;
   --text-inverse: #ffffff;
   --text-disabled: #a1a1aa;
 
-  /* Provenance strengths - weight now reads as depth, not luminance */
+  /* Calibrated Provenance Signals for Daylight Contrast */
   --signal-observed: #18181b;
-  --signal-declared: #27272a;
-  --signal-derived: #3f3f46;
-  --signal-calibrated: #52525b;
-  --signal-inferred: #3f3f46;
-  --signal-simulated: #52525b;
-  --signal-verified: #18181b;
-  --signal-warning: #52525b;
-  --signal-failure: #3f3f46;
-  --signal-unknown: #a1a1aa;
-  --signal-sample: #52525b;
+  --signal-declared: #3f3f46;
+  --signal-derived: #0969da;
+  --signal-calibrated: #0284c7;
+  --signal-inferred: #8250df;
+  --signal-simulated: #0e7490;
+  --signal-verified: #1a7f37;
+  --signal-warning: #9a6700;
+  --signal-failure: #cf222e;
+  --signal-unknown: #71717a;
+  --signal-sample: #9a6700;
 
   /* Core Backgrounds (Light Graphite) */
   --color-canvas: #f4f4f5;
@@ -394,16 +486,6 @@
 
 /* ------------------------------------------------------------
    The Zinc / Slate ramps carry meaning, not just colour.
-
-   In this codebase a step in the 100-600 range states "this much
-   emphasis" for copy, and a step in the 700-950 range states "this
-   much recession" for a surface. Flipping the canvas from
-   near-black to white without touching them leaves light-grey
-   copy on a light ground and near-black wells on a light one.
-
-   So in daylight the ramps invert: the step that carried the
-   brightest copy now carries the darkest, and the step that was
-   the darkest well now cuts the lightest.
    ------------------------------------------------------------ */
 
 .light,
@@ -455,6 +537,20 @@
 
 .light [data-console],
 .light [data-viewport] {
+  --surface-console-bg: #0e1117;
+  --surface-console-header: #12161f;
+  --surface-console-chrome: #10141c;
+  --surface-console-toolbar: #0f131a;
+  --surface-console-well: #090c10;
+  --surface-console-recessed: #080b0f;
+  --surface-console-footer: #0a0d13;
+  --surface-console-handle: #0a0d12;
+  --surface-console-border: #272e3a;
+  --surface-console-border-subtle: #1d232e;
+  --console-fg-primary: #e6edf3;
+  --console-fg-secondary: #b1bac4;
+  --console-fg-muted: #7d8590;
+
   --color-zinc-50: #fafafa;
   --color-zinc-100: #f4f4f5;
   --color-zinc-200: #e4e4e7;
@@ -519,16 +615,6 @@
     -moz-osx-font-smoothing: grayscale;
   }
 
-  /* Boost legacy sub-labels and small badges for readability */
-  .text-\[10px\] {
-    font-size: 12.5px !important;
-    line-height: 17px !important;
-  }
-  .text-\[11px\] {
-    font-size: 13.5px !important;
-    line-height: 19px !important;
-  }
-
   ::selection {
     background: var(--color-accent-muted);
     color: var(--color-fg-default);
@@ -554,7 +640,7 @@
     font-variant-numeric: tabular-nums;
   }
 
-  /* Scrollbar - GitHub Style */
+  /* Scrollbar - Precision Style */
   ::-webkit-scrollbar {
     width: 8px;
     height: 8px;
@@ -578,7 +664,7 @@
     background: transparent;
   }
 
-  /* Focus Visible - GitHub Style */
+  /* Focus Visible */
   :focus-visible {
     outline: none;
     box-shadow: var(--shadow-focus);
@@ -607,50 +693,7 @@
 }
 
 /* ============================================================
-   HIGH-CONTRAST CLEAN DARK THEME SUPPORT
-   ============================================================ */
-
-.dark,
-[data-theme="dark"] {
-  color-scheme: dark;
-  --canvas: #0d1117;
-  --workspace: #161b22;
-  --panel: #161b22;
-  --panel-raised: #1f242c;
-  --panel-recessed: #0d1117;
-  --divider: #30363d;
-  --divider-strong: #484f58;
-
-  --text-primary: #c9d1d9;
-  --text-secondary: #8b949e;
-  --text-tertiary: #6e7681;
-  --text-inverse: #0d1117;
-
-  --color-canvas: #0d1117;
-  --color-canvas-default: #161b22;
-  --color-canvas-subtle: #161b22;
-  --color-canvas-inset: #0d1117;
-  --color-canvas-muted: #21262d;
-
-  --surface-card: #151b23;
-  --surface-rail: #1b222c;
-  --surface-tile: #1e2631;
-  --surface-tile-hover: #252e3c;
-  --surface-well: #0a0e13;
-  --elevation-card: 0 2px 6px rgba(0, 0, 0, 0.35), inset 0 1px 0 rgba(255, 255, 255, 0.045);
-  --elevation-tile: 0 1px 3px rgba(0, 0, 0, 0.28), inset 0 1px 0 rgba(255, 255, 255, 0.04);
-
-  --color-border-default: #30363d;
-  --color-border-muted: #21262d;
-  --color-border-subtle: #30363d;
-
-  --color-fg-default: #c9d1d9;
-  --color-fg-muted: #8b949e;
-  --color-fg-subtle: #6e7681;
-}
-
-/* ============================================================
-   UTILITIES - GITHUB PRIMER PATTERNS
+   UTILITIES - ENGINEERING WORKBENCH PATTERNS
    ============================================================ */
 
 @layer utilities {
@@ -794,11 +837,11 @@
 
   .table th {
     text-align: left;
-    padding: 10px 14px;
+    padding: 9px 12px;
     font-size: var(--text-xs);
     font-weight: var(--weight-semibold);
     text-transform: uppercase;
-    letter-spacing: 0.5px;
+    letter-spacing: 0.05em;
     color: var(--color-fg-muted);
     background: var(--surface-rail, var(--color-canvas-inset));
     border-bottom: none;
@@ -806,7 +849,7 @@
   }
 
   .table td {
-    padding: 11px 14px;
+    padding: 9px 12px;
     border-bottom: none;
     color: var(--color-fg-default);
   }
@@ -1049,7 +1092,6 @@
     inset: 0;
     z-index: var(--z-modal);
     background: rgba(1, 4, 9, 0.8);
-    /* no glass blur */
   }
 
   .modal-dialog {
@@ -1188,7 +1230,7 @@
     background: var(--color-border-muted);
   }
 
-  /* Icon sizing - GitHub Octicons compatible */
+  /* Icon sizing */
   .icon-sm {
     width: 12px;
     height: 12px;
