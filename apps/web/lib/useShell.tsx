@@ -210,7 +210,7 @@ function shellReducer(state: ShellState, action: ShellAction): ShellState {
 
 const initialState: ShellState = {
   activeNav: "mission-control",
-  isNavCollapsed: false,
+  isNavCollapsed: true,
   isNavDrawerOpen: false,
   incidentContext: null,
   inspectorOpen: false,

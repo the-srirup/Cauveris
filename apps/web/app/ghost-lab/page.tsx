@@ -110,33 +110,6 @@ function GhostLabContent() {
   const [experimentsLoaded, setExperimentsLoaded] = useState(false);
   const [selectedBranch, setSelectedBranch] = useState<string>("");
 
-  // Synchronous fallback for tests and first-render — mirrors the backend's
-  // actual experiment schema so the branch selector always has something to
-  // render before the async load completes. This is NOT synthetic data; it's
-  // a typed placeholder that the real API will overwrite.
-  const fallbackExperiments: Experiment[] = useMemo(
-    () => [
-      {
-        id: "exp-h1",
-        experiment_id: "exp-h1",
-        name: "Batching Window Test",
-        hypothesis_id: "h1",
-        branch_name: "exp-h1",
-        status: "SUCCESS",
-        intervention: "config/inference.yaml: batching_window_ms = 100",
-        reproduction_rate: 0.0,
-        trial_count: 20,
-        reproduction_count: 0,
-        conclusion: "Awaiting twin simulation run...",
-        failure_oracle: {
-          freshness_budget_ms: 120,
-          control_deadline_ms: 100,
-        },
-      },
-    ],
-    []
-  );
-
   // Trajectory playback state — scrubs the twin's recorded path, nothing synthetic.
   const [isPlaying, setIsPlaying] = useState<boolean>(true);
   const [playProgress, setPlayProgress] = useState<number>(0.0);
@@ -177,10 +150,8 @@ function GhostLabContent() {
     if (match) setSelectedBranch(match.experiment_id || match.id || wanted);
   }, [deepLink.experimentId, experiments]);
 
-  // The typed fallback is shown ONLY while the real request is in flight (and
-  // only when an incident is selected). Once the load settles — even with an
-  // empty result — the real data is what renders.
-  const activeExperiments = !experimentsLoaded && incidentId ? fallbackExperiments : experiments;
+  // Render strictly from real backend experiment branches — zero placeholder fallback.
+  const activeExperiments = experiments;
 
   const selectedExp =
     activeExperiments.find((e) => (e.experiment_id || e.id) === selectedBranch) ||
@@ -391,8 +362,6 @@ function GhostLabContent() {
         name: artifact.name,
         type: artifact.type,
         path: artifact.path,
-        ingested_at: new Date().toISOString(),
-        confidence: 0.95,
       },
     };
     openInspector("evidence", data);

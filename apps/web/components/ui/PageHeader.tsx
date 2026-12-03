@@ -85,14 +85,14 @@ export function PageHeader({
         </div>
       ) : (
         <div className="flex flex-wrap items-start justify-between gap-4">
-          <div className="flex-1 min-w-0">
+          <div className="flex-1 min-w-[220px]">
             {titleRow}
             {effectiveDescription && (
               <p className="mt-1.5 text-sm text-[var(--color-fg-muted)]">{effectiveDescription}</p>
             )}
           </div>
           {actions && (
-            <div className="flex-shrink-0 flex items-center gap-2">{actions}</div>
+            <div className="flex-shrink-0 flex items-center gap-2 max-w-full">{actions}</div>
           )}
         </div>
       )}

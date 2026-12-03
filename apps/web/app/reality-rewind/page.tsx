@@ -4,39 +4,59 @@ import { useState, useEffect, useMemo, useRef, useCallback, Suspense } from "rea
 import { useSearchParams, useRouter } from "next/navigation";
 import {
   Button,
-  Card,
   Badge,
   PageHeader,
   Input,
   Select,
   Tooltip,
-  Divider,
   Toolbar,
   ToolbarGroup,
   ToolbarSeparator,
   ToolbarItem,
   ToolbarTitle,
-  ToolbarSpacer,
   Dialog,
-  Skeleton,
-  EmptyState,
-  EmptyStateIcons,
-  Stat,
-  Slider
+  Slider,
 } from "@/components/ui";
 import { api, TimelineEvent, TemporalAnalysis } from "@/lib/api";
 import { notify } from "@/components/Notification";
 import { useActiveIncident } from "@/lib/useIncident";
 import { useShell } from "@/lib/useShell";
+import { useWorkbenchStore } from "@/lib/stores/useWorkbenchStore";
+import { useProjectStore } from "@/lib/stores/useProjectStore";
 import { AuthGate } from "@/components/AuthGate";
 import { DataErrorBoundary } from "@/components/ErrorBoundary";
 import { readDeepLink } from "@/holographic";
-import { InstrumentPanel, SignalTag, TraceValue } from "@/design-system";
+import { InstrumentPanel } from "@/design-system";
 import {
-  ZoomIn, ZoomOut, ArrowLeft, ArrowRight, Maximize, RotateCcw,
-  Play, SkipBack, SkipForward, AlertTriangle, Globe, Timer,
-  X, Check, Search, Download, Clock, Loader2, RefreshCw, Sparkles,
-  GitBranch, Terminal, Eye, Shield, FileText, Zap, Database, Bot
+  ZoomIn,
+  ZoomOut,
+  ArrowLeft,
+  ArrowRight,
+  Maximize,
+  RotateCcw,
+  Play,
+  SkipBack,
+  SkipForward,
+  AlertTriangle,
+  Globe,
+  Timer,
+  X,
+  Check,
+  Search,
+  Download,
+  Clock,
+  Loader2,
+  RefreshCw,
+  Sparkles,
+  GitBranch,
+  Terminal,
+  Eye,
+  Shield,
+  FileText,
+  Zap,
+  Database,
+  Bot,
+  Trash2,
 } from "lucide-react";
 
 // Safe Pause icon that doesn't crash when test environments fail to mock Pause in lucide-react
@@ -76,86 +96,153 @@ const laneConfigs: Record<
     Icon: any;
   }
 > = {
+  "safety-event": {
+    name: "Safety & Guardrail Events",
+    color: "#ef4444",
+    badgeBg: "rgba(239, 68, 68, 0.12)",
+    badgeBorder: "rgba(239, 68, 68, 0.35)",
+    badgeText: "#fca5a5",
+    description: "E-stops, interlocking trips & budget halts",
+    Icon: Shield,
+  },
   deployment: {
     name: "Deployment Changes",
-    color: "#e4e4e7",
-    badgeBg: "rgba(228, 228, 231, 0.08)",
-    badgeBorder: "rgba(228, 228, 231, 0.25)",
-    badgeText: "#e4e4e7",
+    color: "#10b981",
+    badgeBg: "rgba(16, 185, 129, 0.10)",
+    badgeBorder: "rgba(16, 185, 129, 0.30)",
+    badgeText: "#6ee7b7",
     description: "Binary rollout & package versions",
     Icon: GitBranch,
   },
   configuration: {
     name: "Configuration Changes",
-    color: "#d4d4d8",
-    badgeBg: "rgba(212, 212, 216, 0.08)",
-    badgeBorder: "rgba(212, 212, 216, 0.25)",
-    badgeText: "#d4d4d8",
+    color: "#f59e0b",
+    badgeBg: "rgba(245, 158, 11, 0.10)",
+    badgeBorder: "rgba(245, 158, 11, 0.30)",
+    badgeText: "#fcd34d",
     description: "Tunables, YAML flags & dynamic envs",
     Icon: FileText,
   },
-  "application-log": {
-    name: "Application Logs",
-    color: "#a1a1aa",
-    badgeBg: "rgba(161, 161, 170, 0.08)",
-    badgeBorder: "rgba(161, 161, 170, 0.25)",
-    badgeText: "#a1a1aa",
-    description: "Daemon stderr/stdout & structured logs",
-    Icon: Terminal,
-  },
   trace: {
     name: "Distributed Traces",
-    color: "#e4e4e7",
-    badgeBg: "rgba(228, 228, 231, 0.08)",
-    badgeBorder: "rgba(228, 228, 231, 0.25)",
-    badgeText: "#e4e4e7",
+    color: "#38bdf8",
+    badgeBg: "rgba(56, 189, 248, 0.10)",
+    badgeBorder: "rgba(56, 189, 248, 0.30)",
+    badgeText: "#7dd3fc",
     description: "gRPC & span RPC execution boundaries",
     Icon: Zap,
   },
   metric: {
     name: "System Metrics",
-    color: "#d4d4d8",
-    badgeBg: "rgba(212, 212, 216, 0.08)",
-    badgeBorder: "rgba(212, 212, 216, 0.25)",
-    badgeText: "#d4d4d8",
+    color: "#a855f7",
+    badgeBg: "rgba(168, 85, 247, 0.10)",
+    badgeBorder: "rgba(168, 85, 247, 0.30)",
+    badgeText: "#d8b4fe",
     description: "Telemetry time-series & sensor spikes",
     Icon: Database,
   },
   "robotic-message": {
     name: "Robotic Messages",
-    color: "#a1a1aa",
-    badgeBg: "rgba(161, 161, 170, 0.08)",
-    badgeBorder: "rgba(161, 161, 170, 0.25)",
-    badgeText: "#a1a1aa",
+    color: "#06b6d4",
+    badgeBg: "rgba(6, 182, 212, 0.10)",
+    badgeBorder: "rgba(6, 182, 212, 0.30)",
+    badgeText: "#67e8f9",
     description: "ROS2 topics, kinematics & actuators",
     Icon: Bot,
   },
   "operator-observation": {
     name: "Operator Observations",
-    color: "#e4e4e7",
-    badgeBg: "rgba(228, 228, 231, 0.08)",
-    badgeBorder: "rgba(228, 228, 231, 0.25)",
-    badgeText: "#e4e4e7",
+    color: "#ec4899",
+    badgeBg: "rgba(236, 72, 153, 0.10)",
+    badgeBorder: "rgba(236, 72, 153, 0.30)",
+    badgeText: "#f9a8d4",
     description: "Human manual overrides & visual inspection",
     Icon: Eye,
   },
-  "safety-event": {
-    name: "Safety & Guardrail Events",
-    color: "#ffffff",
-    badgeBg: "rgba(255, 255, 255, 0.12)",
-    badgeBorder: "rgba(255, 255, 255, 0.35)",
-    badgeText: "#ffffff",
-    description: "E-stops, interlocking trips & budget halts",
-    Icon: Shield,
+  "application-log": {
+    name: "Application Logs",
+    color: "#94a3b8",
+    badgeBg: "rgba(148, 163, 184, 0.10)",
+    badgeBorder: "rgba(148, 163, 184, 0.25)",
+    badgeText: "#cbd5e1",
+    description: "Daemon stderr/stdout & structured logs",
+    Icon: Terminal,
   },
 };
 
 interface TimelineControls {
   zoom: number;
-  pan: number;
+  panOffsetS: number;
   timeRange: { start: number; end: number };
   showClockDomains: boolean;
   showClockCorrection: boolean;
+}
+
+function isEventFailure(ev: TimelineEvent): boolean {
+  const msg = (ev.message ?? "").toLowerCase();
+  const status = (ev.status ?? "").toLowerCase();
+  const sev = (ev.attributes?.severity ?? "").toString().toLowerCase();
+  return (
+    msg.includes("halt") ||
+    msg.includes("emergency stop") ||
+    msg.includes("e-stop") ||
+    msg.includes("fatal") ||
+    msg.includes("panic") ||
+    msg.includes("crash") ||
+    status === "failed" ||
+    status === "error" ||
+    status === "critical" ||
+    sev === "critical" ||
+    sev === "high"
+  );
+}
+
+function getEventDisplayTime(ev: TimelineEvent, useClockCorrection: boolean): number {
+  if (
+    !useClockCorrection &&
+    typeof ev.original_timestamp_s === "number" &&
+    !Number.isNaN(ev.original_timestamp_s)
+  ) {
+    return ev.original_timestamp_s;
+  }
+  return ev.relative_timestamp_s ?? 0;
+}
+
+function computeNiceTicks(viewStart: number, viewEnd: number, targetCount = 6) {
+  const span = Math.max(0.0005, viewEnd - viewStart);
+  const rawStep = span / targetCount;
+  const pow10 = Math.pow(10, Math.floor(Math.log10(rawStep)));
+  const norm = rawStep / pow10;
+  let niceNorm = 1;
+  if (norm > 5) niceNorm = 10;
+  else if (norm > 2.5) niceNorm = 5;
+  else if (norm > 2) niceNorm = 2.5;
+  else if (norm > 1) niceNorm = 2;
+
+  const step = Math.max(0.001, niceNorm * pow10);
+  const firstTick = Math.ceil(viewStart / step) * step;
+  const ticks: Array<{ percent: number; time: number; label: string }> = [];
+
+  for (let t = firstTick; t <= viewEnd + step * 1e-6; t += step) {
+    const clampedT = Math.abs(t) < 1e-9 ? 0 : t;
+    const percent = ((clampedT - viewStart) / span) * 100;
+    if (percent >= -0.1 && percent <= 100.1) {
+      ticks.push({
+        percent: Math.min(100, Math.max(0, percent)),
+        time: clampedT,
+        label: `+${clampedT.toFixed(3)}s`,
+      });
+    }
+    if (ticks.length > 16) break;
+  }
+
+  if (ticks.length < 2) {
+    return [
+      { percent: 0, time: viewStart, label: `+${viewStart.toFixed(3)}s` },
+      { percent: 100, time: viewEnd, label: `+${viewEnd.toFixed(3)}s` },
+    ];
+  }
+  return ticks;
 }
 
 export function resolveEventLane(ev: TimelineEvent): LaneId {
@@ -164,7 +251,6 @@ export function resolveEventLane(ev: TimelineEvent): LaneId {
   const src = (ev.source || "").toLowerCase();
   const msg = (ev.message || "").toLowerCase();
 
-  // 1. Safety & Guardrails
   if (
     laneStr.includes("safety") ||
     srcType.includes("safety") ||
@@ -180,7 +266,6 @@ export function resolveEventLane(ev: TimelineEvent): LaneId {
     return "safety-event";
   }
 
-  // 2. Deployment
   if (
     laneStr.includes("deploy") ||
     srcType.includes("deploy") ||
@@ -197,7 +282,6 @@ export function resolveEventLane(ev: TimelineEvent): LaneId {
     return "deployment";
   }
 
-  // 3. Configuration
   if (
     laneStr.includes("config") ||
     srcType.includes("config") ||
@@ -213,7 +297,6 @@ export function resolveEventLane(ev: TimelineEvent): LaneId {
     return "configuration";
   }
 
-  // 4. Robotic messages / ROS2 / Kinematics
   if (
     laneStr.includes("robotic") ||
     laneStr.includes("ros") ||
@@ -237,7 +320,6 @@ export function resolveEventLane(ev: TimelineEvent): LaneId {
     return "robotic-message";
   }
 
-  // 5. Distributed trace / RPC / Span
   if (
     laneStr.includes("trace") ||
     srcType.includes("trace") ||
@@ -252,7 +334,6 @@ export function resolveEventLane(ev: TimelineEvent): LaneId {
     return "trace";
   }
 
-  // 6. Metrics / Telemetry / Time-series
   if (
     laneStr.includes("metric") ||
     srcType.includes("metric") ||
@@ -274,7 +355,6 @@ export function resolveEventLane(ev: TimelineEvent): LaneId {
     return "metric";
   }
 
-  // 7. Operator observation
   if (
     laneStr.includes("operator") ||
     laneStr.includes("observation") ||
@@ -289,23 +369,27 @@ export function resolveEventLane(ev: TimelineEvent): LaneId {
     return "operator-observation";
   }
 
-  // 8. Default application log
   return "application-log";
 }
 
 function RealityRewindContent() {
-  // `useSearchParams` must sit with the top-level hooks — calling it after an
-  // early return would change the hook count between renders and throw
-  // "Rendered more hooks than during the previous render".
   const searchParams = useSearchParams();
   const deepLink = readDeepLink(searchParams);
   const router = useRouter();
   const { incidentId, setIncidentId, judgeMode, engineerMode } = useActiveIncident();
   const { openInspector, addActivity, setIncidentContext, state: shellState } = useShell();
 
-  // A link from the reconstruction view names the incident it belongs to.
-  // localStorage is same-tab only, so without this a pasted or bookmarked link
-  // would open on whatever incident this browser last viewed.
+  // Cross-view workbench sync & persistent project bookmarks
+  const activeTimestampMs = useWorkbenchStore((s) => s.activeTimestampMs);
+  const setActiveTimestampMs = useWorkbenchStore((s) => s.setActiveTimestampMs);
+  const setSelectedEntity = useWorkbenchStore((s) => s.setSelectedEntity);
+
+  const activeProject = useProjectStore((s) => s.activeProject);
+  const loadProject = useProjectStore((s) => s.loadProject);
+  const addBookmark = useProjectStore((s) => s.addBookmark);
+  const removeBookmark = useProjectStore((s) => s.removeBookmark);
+  const saveProject = useProjectStore((s) => s.saveProject);
+
   useEffect(() => {
     if (deepLink.incidentId && deepLink.incidentId !== incidentId) {
       setIncidentId(deepLink.incidentId);
@@ -316,38 +400,56 @@ function RealityRewindContent() {
   const [error, setError] = useState<string | null>(null);
   const [events, setEvents] = useState<TimelineEvent[]>([]);
   const [analysis, setAnalysis] = useState<TemporalAnalysis | null>(null);
-  const [incidentsList, setIncidentsList] = useState<Array<{ id: string; title?: string; system_name?: string }>>([]);
+  const [incidentsList, setIncidentsList] = useState<
+    Array<{ id: string; title?: string; system_name?: string }>
+  >([]);
   const [selectedEventId, setSelectedEventId] = useState<string | null>(null);
   const [isPlaying, setIsPlaying] = useState(false);
   const [playbackSpeed, setPlaybackSpeed] = useState(1);
   const [currentTime, setCurrentTime] = useState(0);
   const [searchQuery, setSearchQuery] = useState("");
-  // How a deep-linked component was resolved — see the focus effect below.
   const [deepLinkOutcome, setDeepLinkOutcome] = useState<
     "idle" | "matched" | "text-only"
   >("idle");
   const [sourceFilter, setSourceFilter] = useState<string[]>([]);
   const [evidenceStatusFilter, setEvidenceStatusFilter] = useState<string[]>([]);
   const [severityFilter, setSeverityFilter] = useState<string[]>([]);
-  const [timeRange, setTimeRange] = useState<{ start: number; end: number }>({ start: 0, end: 1 });
+  const [timeRange, setTimeRange] = useState<{ start: number; end: number }>({
+    start: 0,
+    end: 1,
+  });
   const [controls, setControls] = useState<TimelineControls>({
     zoom: 1,
-    pan: 0,
+    panOffsetS: 0,
     timeRange: { start: 0, end: 1 },
     showClockDomains: false,
-    showClockCorrection: false,
+    showClockCorrection: true,
   });
 
-  const [clockDomains, setClockDomains] = useState<Record<string, number[]>>({});
-  const animationFrameRef = useRef<number>(0);
+  // A-B propagation caliper state
+  const [caliperA, setCaliperA] = useState<{
+    time: number;
+    eventId?: string;
+    label: string;
+  } | null>(null);
+  const [caliperB, setCaliperB] = useState<{
+    time: number;
+    eventId?: string;
+    label: string;
+  } | null>(null);
 
-  // Sync ref for setIncidentId to avoid infinite effect loops
+  // Bookmark composer input
+  const [bookmarkLabel, setBookmarkLabel] = useState("");
+
+  const [clockDomains, setClockDomains] = useState<Record<string, any>>({});
+  const animationFrameRef = useRef<number>(0);
+  const lastPublishedMsRef = useRef<number | null>(null);
+
   const setIncidentIdRef = useRef(setIncidentId);
   useEffect(() => {
     setIncidentIdRef.current = setIncidentId;
   }, [setIncidentId]);
 
-  // Fetch available incidents for quick switching and fallback
   useEffect(() => {
     let mounted = true;
     const fetchIncidents = async () => {
@@ -370,7 +472,6 @@ function RealityRewindContent() {
     };
   }, [incidentId]);
 
-  // Load timeline and temporal data
   const loadData = async (id: string) => {
     setLoading(true);
     setError(null);
@@ -386,8 +487,10 @@ function RealityRewindContent() {
               : idx * 0.5,
         }));
         setEvents(sanitized);
-        if (tl.clock_alignment) {
-          setClockDomains(tl.clock_alignment as Record<string, number[]>);
+        if (tl.clock_alignment && typeof tl.clock_alignment === "object") {
+          setClockDomains(tl.clock_alignment as Record<string, any>);
+        } else {
+          setClockDomains({});
         }
       } else {
         setEvents([]);
@@ -409,14 +512,6 @@ function RealityRewindContent() {
     }
   };
 
-  /*
-   * The sample benchmark is owned by the workspace launcher.
-   *
-   * This page used to carry two "Load Golden (CAU-0001)" buttons that each
-   * created the incident behind the console's back — one in the header, one in
-   * the empty-state banner.  Creating an incident is the launcher's job, so
-   * this page now has a single way in: open the launcher.
-   */
   const handleOpenSampleBenchmark = () => {
     router.push("/workspace");
   };
@@ -424,23 +519,34 @@ function RealityRewindContent() {
   useEffect(() => {
     if (incidentId) {
       loadData(incidentId);
+      if (activeProject?.incident_id !== incidentId && typeof loadProject === "function") {
+        void loadProject(incidentId);
+      }
     }
   }, [incidentId]);
 
-  // Focus the deep-linked component once its incident's events have loaded.
-  //
-  // Nothing in this app keys evidence on a component id: a TimelineEvent
-  // carries source / source_type / lane / message, and a CausalNode id is a
-  // component name from the reconstruction's bulk graph. So there is no
-  // mapping to honour, and inventing one — highlighting a lane because its
-  // name looks close — would assert a correspondence that does not exist.
-  //
-  // What is honest: match the component string against the events themselves.
-  // On a hit, seek to the first event it names and select it. On a miss, put
-  // the string in the search box, whose filter also covers message and lane,
-  // and say in the banner that this was a text match rather than a mapped
-  // lane. `deepLinkOutcome` carries which of the two happened so the banner
-  // reports the truth instead of implying a precise jump.
+  // Publish local playhead cursor to global workbench sync bus
+  useEffect(() => {
+    const ms = Math.round(currentTime * 1000);
+    if (lastPublishedMsRef.current !== ms) {
+      lastPublishedMsRef.current = ms;
+      setActiveTimestampMs(ms);
+    }
+  }, [currentTime, setActiveTimestampMs]);
+
+  // Follow external playhead updates (e.g. from LabNotebookDrawer, Search, or 3D Reconstruction)
+  useEffect(() => {
+    if (
+      typeof activeTimestampMs === "number" &&
+      Number.isFinite(activeTimestampMs) &&
+      activeTimestampMs !== lastPublishedMsRef.current
+    ) {
+      lastPublishedMsRef.current = activeTimestampMs;
+      const nextS = Math.max(0, activeTimestampMs / 1000);
+      setCurrentTime(parseFloat(nextS.toFixed(3)));
+    }
+  }, [activeTimestampMs]);
+
   useEffect(() => {
     const component = deepLink.componentId;
     if (!component || events.length === 0) return;
@@ -463,15 +569,15 @@ function RealityRewindContent() {
     }
   }, [deepLink.componentId, events]);
 
-  // Build and set incident context for shell
   useEffect(() => {
     if (incidentId) {
+      const meta = incidentsList.find((i) => i.id === incidentId);
       setIncidentContext({
         id: incidentId,
-        title: "Incident Timeline",
-        state: "IDLE",
-        pipelineStage: "IDLE",
-        evidenceCoverage: 0,
+        title: meta?.title || activeProject?.title || "Incident Timeline",
+        state: events.length > 0 ? "ACTIVE" : "IDLE",
+        pipelineStage: "REALITY_REWIND",
+        evidenceCoverage: events.length > 0 ? 100 : 0,
         modelProvider: shellState?.incidentContext?.modelProvider || "Nebius Token Factory",
         backendStatus: "online",
         processingMode: judgeMode ? "judge" : engineerMode ? "engineer" : "autonomous",
@@ -480,28 +586,128 @@ function RealityRewindContent() {
     } else {
       setIncidentContext(null);
     }
-  }, [incidentId, judgeMode, engineerMode]);
+  }, [
+    incidentId,
+    incidentsList,
+    activeProject?.title,
+    events.length,
+    judgeMode,
+    engineerMode,
+  ]);
 
-  // Determine time range from events
+  // Determine full incident time bounds from events
   useEffect(() => {
     if (!events.length) {
       setTimeRange({ start: 0, end: 1 });
-      setControls((prev) => ({ ...prev, timeRange: { start: 0, end: 1 } }));
+      setControls((prev) => ({
+        ...prev,
+        zoom: 1,
+        panOffsetS: 0,
+        timeRange: { start: 0, end: 1 },
+      }));
       return;
     }
     const times = events
-      .map((e) => e.relative_timestamp_s ?? 0)
+      .map((e) => getEventDisplayTime(e, controls.showClockCorrection))
       .filter((t) => !isNaN(t));
     const min = Math.min(...times);
     const max = Math.max(...times);
-    const padding = Math.max(0.1, (max - min) * 0.05);
-    const startVal = Math.max(0, min - padding);
-    const endVal = max + padding;
+    const padding = Math.max(0.05, (max - min) * 0.04);
+    const startVal = Math.max(0, Number((min - padding).toFixed(3)));
+    const endVal = Number((max + padding).toFixed(3));
     setTimeRange({ start: startVal, end: endVal });
-    setControls((prev) => ({ ...prev, timeRange: { start: startVal, end: endVal } }));
-  }, [events]);
+    setControls((prev) => ({
+      ...prev,
+      zoom: 1,
+      panOffsetS: 0,
+      timeRange: { start: startVal, end: endVal },
+    }));
+  }, [events, controls.showClockCorrection]);
 
-  // Filtered and sorted events based on UI filters
+  // Compute active zoomed/panned viewport window [viewStart, viewEnd]
+  const visibleWindow = useMemo(() => {
+    const fullStart = timeRange.start;
+    const fullEnd = Math.max(fullStart + 0.001, timeRange.end);
+    const fullSpan = fullEnd - fullStart;
+    const zoom = Math.max(1, Math.min(20, controls.zoom));
+    const visibleSpan = fullSpan / zoom;
+    const maxOffset = Math.max(0, fullSpan - visibleSpan);
+    const clampedOffset = Math.max(0, Math.min(maxOffset, controls.panOffsetS));
+    const viewStart = fullStart + clampedOffset;
+    const viewEnd = Math.min(fullEnd, viewStart + visibleSpan);
+    return {
+      fullStart,
+      fullEnd,
+      fullSpan,
+      viewStart,
+      viewEnd,
+      visibleSpan: Math.max(0.001, viewEnd - viewStart),
+      maxOffset,
+      clampedOffset,
+    };
+  }, [timeRange, controls.zoom, controls.panOffsetS]);
+
+  // Real Clock Skew & Domain Diagnostics computed from actual timeline data
+  const clockDiagnostics = useMemo(() => {
+    const domainNames = new Set<string>(Object.keys(clockDomains || {}));
+    const skewValuesMs: number[] = [];
+    let outOfOrderCount = 0;
+    let prevRaw: number | null = null;
+
+    const sortedByCalibrated = [...events].sort(
+      (a, b) => (a.relative_timestamp_s ?? 0) - (b.relative_timestamp_s ?? 0)
+    );
+
+    for (const ev of sortedByCalibrated) {
+      const dom =
+        (ev.attributes?.clock_domain as string | undefined) ||
+        ev.source ||
+        ev.source_type;
+      if (dom) domainNames.add(String(dom));
+
+      if (
+        typeof ev.original_timestamp_s === "number" &&
+        typeof ev.relative_timestamp_s === "number" &&
+        !Number.isNaN(ev.original_timestamp_s) &&
+        !Number.isNaN(ev.relative_timestamp_s)
+      ) {
+        const skewMs = (ev.relative_timestamp_s - ev.original_timestamp_s) * 1000;
+        skewValuesMs.push(skewMs);
+        if (prevRaw !== null && ev.original_timestamp_s < prevRaw - 1e-6) {
+          outOfOrderCount += 1;
+        }
+        prevRaw = ev.original_timestamp_s;
+      } else if (typeof ev.attributes?.skew_ms === "number") {
+        skewValuesMs.push(Number(ev.attributes.skew_ms));
+      }
+    }
+
+    const maxAbsSkewMs =
+      skewValuesMs.length > 0
+        ? Math.max(...skewValuesMs.map((v) => Math.abs(v)))
+        : 0;
+    const rmsSkewMs =
+      skewValuesMs.length > 0
+        ? Math.sqrt(
+            skewValuesMs.reduce((acc, v) => acc + v * v, 0) / skewValuesMs.length
+          )
+        : 0;
+
+    return {
+      domainCount: domainNames.size,
+      domains: Array.from(domainNames),
+      measuredEvents: skewValuesMs.length,
+      maxAbsSkewMs,
+      rmsSkewMs,
+      outOfOrderCount,
+      confidence:
+        typeof analysis?.confidence_score === "number"
+          ? analysis.confidence_score
+          : null,
+    };
+  }, [clockDomains, events, analysis]);
+
+  // Filtered and sorted events based on UI filters & active clock mode
   const filteredEvents = useMemo(() => {
     return events
       .filter((ev) => {
@@ -518,7 +724,8 @@ function RealityRewindContent() {
         if (sourceFilter.length > 0) {
           const resolved = resolveEventLane(ev);
           const src = ev.source_type ?? ev.lane ?? "";
-          if (!sourceFilter.includes(src) && !sourceFilter.includes(resolved)) return false;
+          if (!sourceFilter.includes(src) && !sourceFilter.includes(resolved))
+            return false;
         }
         if (evidenceStatusFilter.length > 0) {
           const status = ev.status ?? "";
@@ -531,8 +738,8 @@ function RealityRewindContent() {
         return true;
       })
       .sort((a, b) => {
-        const ta = a.relative_timestamp_s ?? 0;
-        const tb = b.relative_timestamp_s ?? 0;
+        const ta = getEventDisplayTime(a, controls.showClockCorrection);
+        const tb = getEventDisplayTime(b, controls.showClockCorrection);
         if (ta !== tb) return ta - tb;
         const na = a.timestamp_ns ?? 0;
         const nb = b.timestamp_ns ?? 0;
@@ -545,19 +752,54 @@ function RealityRewindContent() {
     sourceFilter,
     evidenceStatusFilter,
     severityFilter,
+    controls.showClockCorrection,
   ]);
 
-  // Group filtered events directly into predefined lanes
+  // First failure/critical halt anchor for t - t_fault calculations
+  const firstFailureEvent = useMemo(
+    () => filteredEvents.find((ev) => isEventFailure(ev)) ?? null,
+    [filteredEvents]
+  );
+
+  // Off-screen event counts outside zoomed viewport
+  const offscreenCounts = useMemo(() => {
+    let before = 0;
+    let after = 0;
+    for (const ev of filteredEvents) {
+      const t = getEventDisplayTime(ev, controls.showClockCorrection);
+      if (t < visibleWindow.viewStart - 1e-6) before += 1;
+      else if (t > visibleWindow.viewEnd + 1e-6) after += 1;
+    }
+    return { before, after };
+  }, [filteredEvents, visibleWindow, controls.showClockCorrection]);
+
+  // Burst density histogram (48 bins across visibleWindow)
+  const densityBins = useMemo(() => {
+    const binCount = 48;
+    const bins = Array.from({ length: binCount }, () => ({ total: 0, errors: 0 }));
+    for (const ev of filteredEvents) {
+      const t = getEventDisplayTime(ev, controls.showClockCorrection);
+      if (t < visibleWindow.viewStart || t > visibleWindow.viewEnd) continue;
+      const frac = (t - visibleWindow.viewStart) / visibleWindow.visibleSpan;
+      const idx = Math.min(binCount - 1, Math.max(0, Math.floor(frac * binCount)));
+      bins[idx].total += 1;
+      if (isEventFailure(ev)) bins[idx].errors += 1;
+    }
+    const maxTotal = Math.max(1, ...bins.map((b) => b.total));
+    return { bins, maxTotal };
+  }, [filteredEvents, visibleWindow, controls.showClockCorrection]);
+
+  // Group filtered events into predefined lanes
   const lanes: Lane[] = useMemo(() => {
     const laneMap: Record<LaneId, TimelineEvent[]> = {
+      "safety-event": [],
       deployment: [],
       configuration: [],
-      "application-log": [],
       trace: [],
       metric: [],
       "robotic-message": [],
       "operator-observation": [],
-      "safety-event": [],
+      "application-log": [],
     };
 
     filteredEvents.forEach((ev) => {
@@ -577,7 +819,7 @@ function RealityRewindContent() {
     }));
   }, [filteredEvents]);
 
-  // Playback animation loop
+  // Playback animation loop across visibleWindow
   useEffect(() => {
     if (!isPlaying) {
       if (animationFrameRef.current) {
@@ -587,8 +829,7 @@ function RealityRewindContent() {
       return;
     }
 
-    const { start, end } = timeRange;
-    const duration = Math.max(0.001, end - start);
+    const { viewStart, viewEnd } = visibleWindow;
     let lastTimestamp = performance.now();
 
     const step = (now: number) => {
@@ -597,8 +838,8 @@ function RealityRewindContent() {
 
       setCurrentTime((prev) => {
         const next = prev + dt * playbackSpeed;
-        if (next >= end) {
-          return start;
+        if (next >= viewEnd) {
+          return viewStart;
         }
         return next;
       });
@@ -612,13 +853,18 @@ function RealityRewindContent() {
         cancelAnimationFrame(animationFrameRef.current);
       }
     };
-  }, [isPlaying, playbackSpeed, timeRange]);
+  }, [isPlaying, playbackSpeed, visibleWindow]);
 
   const handleSelectEvent = (eventId: string | null) => {
     setSelectedEventId(eventId);
     if (eventId) {
       const event = filteredEvents.find((ev) => (ev.event_id ?? "") === eventId);
       if (event) {
+        setSelectedEntity({
+          type: "event",
+          id: event.event_id || eventId,
+          label: event.message,
+        });
         openInspector("timeline", {
           mode: "timeline",
           eventId,
@@ -634,53 +880,107 @@ function RealityRewindContent() {
   };
 
   const handleJumpToFailure = () => {
-    const failureEvent = filteredEvents.find(
-      (ev) =>
-        (ev.message ?? "").toLowerCase().includes("halt") ||
-        (ev.message ?? "").toLowerCase().includes("emergency stop") ||
-        (ev.status ?? "").toLowerCase() === "failed" ||
-        (ev.status ?? "").toLowerCase() === "error" ||
-        (ev.attributes?.severity ?? "").toString().toLowerCase() === "critical"
-    );
-    if (failureEvent && failureEvent.relative_timestamp_s !== undefined) {
-      const time = failureEvent.relative_timestamp_s;
+    if (firstFailureEvent) {
+      const time = getEventDisplayTime(
+        firstFailureEvent,
+        controls.showClockCorrection
+      );
       setCurrentTime(time);
-      setSelectedEventId(failureEvent.event_id ?? null);
-      notify("Jumped to failure event", "info");
+      setSelectedEventId(firstFailureEvent.event_id ?? null);
+      // Center viewport around failure if zoomed in
+      setControls((prev) => {
+        const span = visibleWindow.fullSpan / Math.max(1, prev.zoom);
+        const targetOffset = Math.max(
+          0,
+          Math.min(visibleWindow.fullSpan - span, time - visibleWindow.fullStart - span * 0.5)
+        );
+        return { ...prev, panOffsetS: targetOffset };
+      });
+      notify("Jumped to first failure event", "info");
     } else {
       notify("No failure event found in timeline", "warning");
     }
   };
 
   const handleZoomIn = () => {
-    setControls((prev) => ({ ...prev, zoom: Math.min(10, prev.zoom * 1.2) }));
+    setControls((prev) => {
+      const nextZoom = Math.min(20, Number((prev.zoom * 1.5).toFixed(2)));
+      const nextSpan = visibleWindow.fullSpan / nextZoom;
+      const focusTime = Math.max(
+        visibleWindow.fullStart,
+        Math.min(visibleWindow.fullEnd, currentTime)
+      );
+      const nextOffset = Math.max(
+        0,
+        Math.min(
+          visibleWindow.fullSpan - nextSpan,
+          focusTime - visibleWindow.fullStart - nextSpan * 0.5
+        )
+      );
+      return { ...prev, zoom: nextZoom, panOffsetS: nextOffset };
+    });
   };
 
   const handleZoomOut = () => {
-    setControls((prev) => ({ ...prev, zoom: Math.max(0.1, prev.zoom / 1.2) }));
+    setControls((prev) => {
+      const nextZoom = Math.max(1, Number((prev.zoom / 1.5).toFixed(2)));
+      const nextSpan = visibleWindow.fullSpan / nextZoom;
+      const focusTime = Math.max(
+        visibleWindow.fullStart,
+        Math.min(visibleWindow.fullEnd, currentTime)
+      );
+      const nextOffset = Math.max(
+        0,
+        Math.min(
+          visibleWindow.fullSpan - nextSpan,
+          focusTime - visibleWindow.fullStart - nextSpan * 0.5
+        )
+      );
+      return { ...prev, zoom: nextZoom, panOffsetS: nextOffset };
+    });
   };
 
   const handlePanLeft = () => {
-    setControls((prev) => ({ ...prev, pan: prev.pan + 50 }));
+    setControls((prev) => ({
+      ...prev,
+      panOffsetS: Math.max(0, prev.panOffsetS - visibleWindow.visibleSpan * 0.25),
+    }));
   };
 
   const handlePanRight = () => {
-    setControls((prev) => ({ ...prev, pan: prev.pan - 50 }));
+    setControls((prev) => ({
+      ...prev,
+      panOffsetS: Math.min(
+        visibleWindow.maxOffset,
+        prev.panOffsetS + visibleWindow.visibleSpan * 0.25
+      ),
+    }));
   };
 
   const handleFitIncident = () => {
-    if (!events.length) return;
+    if (!events.length) {
+      setTimeRange({ start: 0, end: 1 });
+      setControls((prev) => ({
+        ...prev,
+        zoom: 1,
+        panOffsetS: 0,
+        timeRange: { start: 0, end: 1 },
+      }));
+      return;
+    }
     const times = events
-      .map((e) => e.relative_timestamp_s ?? 0)
+      .map((e) => getEventDisplayTime(e, controls.showClockCorrection))
       .filter((t) => !isNaN(t));
     const min = Math.min(...times);
     const max = Math.max(...times);
-    const padding = Math.max(0.1, (max - min) * 0.05);
-    setTimeRange({ start: Math.max(0, min - padding), end: max + padding });
+    const padding = Math.max(0.05, (max - min) * 0.04);
+    const nextStart = Math.max(0, Number((min - padding).toFixed(3)));
+    const nextEnd = Number((max + padding).toFixed(3));
+    setTimeRange({ start: nextStart, end: nextEnd });
     setControls((prev) => ({
       ...prev,
-      timeRange: { start: Math.max(0, min - padding), end: max + padding },
-      pan: 0,
+      timeRange: { start: nextStart, end: nextEnd },
+      panOffsetS: 0,
       zoom: 1,
     }));
   };
@@ -689,24 +989,32 @@ function RealityRewindContent() {
     setCurrentTime(0);
     setIsPlaying(false);
     setSelectedEventId(null);
+    setCaliperA(null);
+    setCaliperB(null);
     handleFitIncident();
   };
 
   const handleStepBack = () => {
-    const prevEvents = filteredEvents.filter((ev) => (ev.relative_timestamp_s ?? 0) < currentTime);
+    const prevEvents = filteredEvents.filter(
+      (ev) => getEventDisplayTime(ev, controls.showClockCorrection) < currentTime - 1e-6
+    );
     if (prevEvents.length > 0) {
       const prev = prevEvents[prevEvents.length - 1];
-      setCurrentTime(prev.relative_timestamp_s ?? 0);
-      setSelectedEventId(prev.event_id ?? null);
+      const t = getEventDisplayTime(prev, controls.showClockCorrection);
+      setCurrentTime(t);
+      handleSelectEvent(prev.event_id ?? null);
     }
   };
 
   const handleStepForward = () => {
-    const nextEvents = filteredEvents.filter((ev) => (ev.relative_timestamp_s ?? 0) > currentTime);
+    const nextEvents = filteredEvents.filter(
+      (ev) => getEventDisplayTime(ev, controls.showClockCorrection) > currentTime + 1e-6
+    );
     if (nextEvents.length > 0) {
       const next = nextEvents[0];
-      setCurrentTime(next.relative_timestamp_s ?? 0);
-      setSelectedEventId(next.event_id ?? null);
+      const t = getEventDisplayTime(next, controls.showClockCorrection);
+      setCurrentTime(t);
+      handleSelectEvent(next.event_id ?? null);
     }
   };
 
@@ -743,16 +1051,59 @@ function RealityRewindContent() {
   };
 
   const handleTimeRangeChange = (range: { start: number; end: number }) => {
-    setTimeRange(range);
-    setControls((prev) => ({ ...prev, timeRange: range }));
+    const safeStart = Math.max(0, Number.isFinite(range.start) ? range.start : 0);
+    const safeEnd = Math.max(
+      safeStart + 0.001,
+      Number.isFinite(range.end) ? range.end : safeStart + 1
+    );
+    const nextRange = { start: safeStart, end: safeEnd };
+    setTimeRange(nextRange);
+    setControls((prev) => ({
+      ...prev,
+      zoom: 1,
+      panOffsetS: 0,
+      timeRange: nextRange,
+    }));
   };
 
   const handleToggleClockDomains = () => {
-    setControls((prev) => ({ ...prev, showClockDomains: !prev.showClockDomains }));
+    setControls((prev) => ({
+      ...prev,
+      showClockDomains: !prev.showClockDomains,
+    }));
   };
 
   const handleToggleClockCorrection = () => {
-    setControls((prev) => ({ ...prev, showClockCorrection: !prev.showClockCorrection }));
+    setControls((prev) => ({
+      ...prev,
+      showClockCorrection: !prev.showClockCorrection,
+    }));
+  };
+
+  const handleAddBookmark = async () => {
+    if (!incidentId) {
+      notify("Select an incident before saving a bookmark", "warning");
+      return;
+    }
+    const tsMs = Math.round(currentTime * 1000);
+    const label =
+      bookmarkLabel.trim() ||
+      (currentEvent
+        ? `t+${currentTime.toFixed(3)}s · ${currentEvent.event_id}`
+        : `Frame +${currentTime.toFixed(3)}s`);
+    addBookmark({
+      label,
+      timestamp_ms: tsMs,
+      note: currentEvent?.message,
+      color: "#f59e0b",
+    });
+    setBookmarkLabel("");
+    notify(`Bookmarked "${label}"`, "success", 2500);
+    try {
+      await saveProject();
+    } catch {
+      // optimistic bookmark remains in store
+    }
   };
 
   const handleExportTimeline = async () => {
@@ -806,35 +1157,79 @@ function RealityRewindContent() {
   }, [events]);
 
   // Current selected event or event nearest scrubber position
-  const currentEvent = useMemo(() => {
+  const currentEventIndex = useMemo(() => {
     if (selectedEventId) {
-      return filteredEvents.find((ev) => ev.event_id === selectedEventId) ?? null;
+      const idx = filteredEvents.findIndex((ev) => ev.event_id === selectedEventId);
+      if (idx >= 0) return idx;
     }
-    const past = filteredEvents.filter((ev) => (ev.relative_timestamp_s ?? 0) <= currentTime);
-    if (!past.length) return filteredEvents[0] ?? null;
-    return past[past.length - 1];
-  }, [filteredEvents, selectedEventId, currentTime]);
+    let lastPastIdx = -1;
+    for (let i = 0; i < filteredEvents.length; i++) {
+      const t = getEventDisplayTime(filteredEvents[i], controls.showClockCorrection);
+      if (t <= currentTime + 1e-6) {
+        lastPastIdx = i;
+      } else {
+        break;
+      }
+    }
+    if (lastPastIdx >= 0) return lastPastIdx;
+    return filteredEvents.length > 0 ? 0 : -1;
+  }, [filteredEvents, selectedEventId, currentTime, controls.showClockCorrection]);
+
+  const currentEvent =
+    currentEventIndex >= 0 ? filteredEvents[currentEventIndex] ?? null : null;
+  const previousEvent =
+    currentEventIndex > 0 ? filteredEvents[currentEventIndex - 1] ?? null : null;
+
+  // A-B propagation caliper metrics
+  const caliperMetrics = useMemo(() => {
+    if (!caliperA || !caliperB) return null;
+    const deltaS = caliperB.time - caliperA.time;
+    const low = Math.min(caliperA.time, caliperB.time);
+    const high = Math.max(caliperA.time, caliperB.time);
+    let interveningCount = 0;
+    let interveningErrors = 0;
+    for (const ev of filteredEvents) {
+      const t = getEventDisplayTime(ev, controls.showClockCorrection);
+      if (t >= low - 1e-6 && t <= high + 1e-6) {
+        interveningCount += 1;
+        if (isEventFailure(ev)) interveningErrors += 1;
+      }
+    }
+    return {
+      deltaS,
+      deltaMs: deltaS * 1000,
+      interveningCount,
+      interveningErrors,
+      direction: deltaS >= 0 ? "A → B" : "B → A",
+    };
+  }, [caliperA, caliperB, filteredEvents, controls.showClockCorrection]);
 
   const timelineTrackRef = useRef<HTMLDivElement>(null);
-  const duration = Math.max(0.001, timeRange.end - timeRange.start);
+  const fullDuration = Math.max(0.001, visibleWindow.fullEnd - visibleWindow.fullStart);
   const playheadPercent = Math.min(
     100,
-    Math.max(0, ((currentTime - timeRange.start) / duration) * 100)
+    Math.max(
+      0,
+      ((currentTime - visibleWindow.viewStart) / visibleWindow.visibleSpan) * 100
+    )
   );
+  const isPlayheadInView =
+    currentTime >= visibleWindow.viewStart - 1e-6 &&
+    currentTime <= visibleWindow.viewEnd + 1e-6;
 
   const seekToClientX = useCallback(
     (clientX: number) => {
       if (!timelineTrackRef.current) return;
       const rect = timelineTrackRef.current.getBoundingClientRect();
+      if (rect.width <= 0) return;
       const clickX = clientX - rect.left;
       const fraction = Math.min(1, Math.max(0, clickX / rect.width));
-      const { start, end } = timeRange;
-      const dur = Math.max(0.001, end - start);
-      const newTime = start + fraction * dur;
+      const newTime =
+        visibleWindow.viewStart + fraction * visibleWindow.visibleSpan;
       setCurrentTime(parseFloat(newTime.toFixed(3)));
       setSelectedEventId(null);
     },
-    [timeRange]
+    [visibleWindow]
   );
 
   const handlePointerDownTimeline = useCallback(
@@ -859,23 +1254,18 @@ function RealityRewindContent() {
     [seekToClientX]
   );
 
-  const timeTicks = useMemo(() => {
-    const { start, end } = timeRange;
-    const dur = Math.max(0.001, end - start);
-    const divisions = 4;
-    const ticks = [];
-    for (let i = 0; i <= divisions; i++) {
-      const fraction = i / divisions;
-      const t = start + fraction * dur;
-      ticks.push({
-        fraction,
-        percent: fraction * 100,
-        time: t,
-        label: `+${t.toFixed(3)}s`,
-      });
-    }
-    return ticks;
-  }, [timeRange]);
+  const timeTicks = useMemo(
+    () => computeNiceTicks(visibleWindow.viewStart, visibleWindow.viewEnd, 5),
+    [visibleWindow.viewStart, visibleWindow.viewEnd]
+  );
+
+  const projectBookmarks = useMemo(
+    () =>
+      (activeProject?.bookmarks || []).filter(
+        (bm) => typeof bm.timestamp_ms === "number" && Number.isFinite(bm.timestamp_ms)
+      ),
+    [activeProject?.bookmarks]
+  );
 
   return (
     <div className="w-full space-y-5">
@@ -883,18 +1273,20 @@ function RealityRewindContent() {
       <PageHeader
         title="Timeline"
         ariaLabel="Reality Rewind"
-        subtitle="Synchronized multi-source timeline reconstruction & causal event playback"
+        subtitle="Synchronized multi-source timeline reconstruction, clock-skew verification & causal interval caliper"
         breadcrumbs={[{ label: "Overview", href: "/" }, { label: "Timeline" }]}
         badge={
           <Badge tone={events.length > 0 ? "success" : "secondary"} dot={true}>
-            {events.length} Synchronized Events ({timeRange.end.toFixed(3)}s span)
+            {events.length} Synchronized Events ({fullDuration.toFixed(3)}s span)
           </Badge>
         }
         actions={
           <div className="flex flex-wrap items-center gap-2">
             {incidentsList.length > 0 && (
               <div className="flex items-center gap-1.5">
-                <span className="text-xs text-[var(--color-fg-muted)] font-mono">Incident:</span>
+                <span className="text-xs text-[var(--color-fg-muted)] font-mono">
+                  Incident:
+                </span>
                 <select
                   aria-label="Select active incident"
                   value={incidentId || incidentsList[0]?.id || ""}
@@ -902,7 +1294,7 @@ function RealityRewindContent() {
                     const nextId = e.target.value;
                     if (nextId) setIncidentId(nextId);
                   }}
-                  className="h-8 rounded-[var(--radius-sm)] border border-[var(--color-border-default)] bg-[var(--color-canvas-subtle)] px-2.5 py-1 text-xs font-mono text-[var(--color-fg-default)] focus:outline-none focus:ring-1 focus:ring-[var(--color-accent-fg)]"
+                  className="h-8 max-w-[260px] truncate rounded-[var(--radius-sm)] bg-[var(--surface-tile)] shadow-[var(--elevation-tile)] px-2.5 py-1 text-xs font-mono text-[var(--color-fg-default)] focus:outline-none focus:ring-2 focus:ring-[var(--color-accent-fg)]"
                 >
                   {incidentsList.map((inc) => (
                     <option key={inc.id} value={inc.id}>
@@ -920,7 +1312,11 @@ function RealityRewindContent() {
               }}
               disabled={loading || !incidentId}
               title="Refresh timeline data"
-              leadingIcon={<RefreshCw className={`h-3.5 w-3.5 ${loading ? "animate-spin" : ""}`} />}
+              leadingIcon={
+                <RefreshCw
+                  className={`h-3.5 w-3.5 ${loading ? "animate-spin" : ""}`}
+                />
+              }
             >
               Refresh
             </Button>
@@ -937,12 +1333,6 @@ function RealityRewindContent() {
         }
       />
 
-      {/*
-        Deep-link context from the reconstruction view. The wording is
-        deliberately conditional: this page can only ever text-match a
-        component, so saying "showing events for X" when the match was on a
-        substring of a log message would be a claim the data does not support.
-      */}
       {deepLink.componentId && (
         <div
           role="status"
@@ -962,9 +1352,6 @@ function RealityRewindContent() {
                   : "Matching this component against the incident's events…"}
             </p>
           </div>
-          {/* A plain link: this page has already adopted the linked incident
-              into the active-incident store, so same-tab navigation back
-              lands on the same incident without repeating the parameter. */}
           <a
             href="/holographic-reconstruction"
             className="inline-flex shrink-0 items-center gap-1.5 rounded-[var(--radius-sm)] border border-[var(--color-border-default)] bg-[var(--color-canvas-inset)] px-2.5 py-1.5 font-medium text-[var(--color-fg-default)] transition hover:bg-[var(--color-canvas-subtle)]"
@@ -975,7 +1362,6 @@ function RealityRewindContent() {
         </div>
       )}
 
-      {/* Error Message */}
       {error && (
         <Dialog
           open={true}
@@ -991,19 +1377,27 @@ function RealityRewindContent() {
         />
       )}
 
-      {/* Notice banner when no active incident is selected */}
       {!incidentId && !loading && (
         <div className="flex flex-wrap items-center justify-between gap-3 p-3 rounded-[var(--radius-md)] border border-[var(--color-border-default)] bg-[var(--color-canvas-subtle)] text-xs text-[var(--color-fg-muted)]">
-          <span>No incident open. Choose one from the header dropdown, or open the workspace launcher to create an incident, resume a saved session, or start from the sample benchmark.</span>
+          <span>
+            No incident open. Choose one from the header dropdown, or open the
+            workspace launcher to create an incident, resume a saved session, or
+            start from the sample benchmark.
+          </span>
         </div>
       )}
 
-      {/* Main Unified Content Column with Clean Inter-Component Spacing */}
       <div className="space-y-5">
         {/* Controls Toolbar */}
-        <Toolbar aria-label="Timeline controls" className="h-auto py-2.5 px-4 flex flex-wrap items-center justify-between gap-3 bg-[var(--color-canvas-inset)] border border-[var(--color-border-default)] rounded-[var(--radius-md)]">
+        <Toolbar
+          aria-label="Timeline controls"
+          className="h-auto py-2.5 px-4 flex flex-wrap items-center justify-between gap-3 bg-[var(--color-canvas-inset)] border border-[var(--color-border-default)] rounded-[var(--radius-md)]"
+        >
           {/* Playback Transport Cluster */}
-          <ToolbarGroup aria-label="Playback controls" className="flex items-center gap-1">
+          <ToolbarGroup
+            aria-label="Playback controls"
+            className="flex items-center gap-1"
+          >
             <Tooltip content="Step Backward to previous event" position="bottom">
               <Button
                 variant="ghost"
@@ -1011,11 +1405,16 @@ function RealityRewindContent() {
                 onClick={handleStepBack}
                 aria-label="Step Backward"
                 className="h-8 w-8 p-0 inline-flex items-center justify-center text-[var(--color-fg-muted)] hover:text-[var(--color-fg-default)]"
-                leadingIcon={<SkipBack className="h-4 w-4 shrink-0" aria-hidden="true" />}
+                leadingIcon={
+                  <SkipBack className="h-4 w-4 shrink-0" aria-hidden="true" />
+                }
               />
             </Tooltip>
 
-            <Tooltip content={isPlaying ? "Playing timeline" : "Play timeline"} position="bottom">
+            <Tooltip
+              content={isPlaying ? "Playing timeline" : "Play timeline"}
+              position="bottom"
+            >
               <Button
                 variant={isPlaying ? "primary" : "secondary"}
                 size="sm"
@@ -1023,13 +1422,20 @@ function RealityRewindContent() {
                 disabled={loading || isPlaying}
                 aria-label="Play"
                 className="h-8 px-3 font-semibold text-xs inline-flex items-center gap-1.5"
-                leadingIcon={<Play className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />}
+                leadingIcon={
+                  <Play className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+                }
               >
                 Play
               </Button>
             </Tooltip>
 
-            <Tooltip content={isPlaying ? "Pause timeline playback" : "Timeline paused"} position="bottom">
+            <Tooltip
+              content={
+                isPlaying ? "Pause timeline playback" : "Timeline paused"
+              }
+              position="bottom"
+            >
               <Button
                 variant={isPlaying ? "danger" : "ghost"}
                 size="sm"
@@ -1050,7 +1456,9 @@ function RealityRewindContent() {
                 onClick={handleStepForward}
                 aria-label="Step Forward"
                 className="h-8 w-8 p-0 inline-flex items-center justify-center text-[var(--color-fg-muted)] hover:text-[var(--color-fg-default)]"
-                leadingIcon={<SkipForward className="h-4 w-4 shrink-0" aria-hidden="true" />}
+                leadingIcon={
+                  <SkipForward className="h-4 w-4 shrink-0" aria-hidden="true" />
+                }
               />
             </Tooltip>
 
@@ -1074,15 +1482,26 @@ function RealityRewindContent() {
           <ToolbarSeparator />
 
           {/* Actions & Failure Seek Cluster */}
-          <ToolbarGroup aria-label="Timeline navigation actions" className="flex items-center gap-1.5">
-            <Tooltip content="Jump directly to first critical halt / safety trip" position="bottom">
+          <ToolbarGroup
+            aria-label="Timeline navigation actions"
+            className="flex items-center gap-1.5"
+          >
+            <Tooltip
+              content="Jump directly to first critical halt / safety trip"
+              position="bottom"
+            >
               <Button
                 variant="outline"
                 size="sm"
                 onClick={handleJumpToFailure}
                 aria-label="Jump to Failure"
                 className="h-8 px-3 text-xs font-semibold inline-flex items-center gap-1.5 border-[var(--color-danger-fg)]/40 hover:bg-[var(--color-danger-muted)] text-[var(--color-danger-fg)]"
-                leadingIcon={<AlertTriangle className="h-3.5 w-3.5 shrink-0 text-[var(--color-danger-fg)]" aria-hidden="true" />}
+                leadingIcon={
+                  <AlertTriangle
+                    className="h-3.5 w-3.5 shrink-0 text-[var(--color-danger-fg)]"
+                    aria-hidden="true"
+                  />
+                }
               >
                 Jump to Failure
               </Button>
@@ -1096,7 +1515,9 @@ function RealityRewindContent() {
                 disabled={loading}
                 aria-label="Export Timeline"
                 className="h-8 px-3 text-xs font-medium inline-flex items-center gap-1.5"
-                leadingIcon={<Download className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />}
+                leadingIcon={
+                  <Download className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+                }
               >
                 {loading ? "Exporting..." : "Export"}
               </Button>
@@ -1106,25 +1527,37 @@ function RealityRewindContent() {
           <ToolbarSeparator />
 
           {/* Viewport & Navigation Cluster */}
-          <ToolbarGroup aria-label="Viewport controls" className="flex items-center gap-1">
-            <Tooltip content="Zoom Out (-)" position="bottom">
+          <ToolbarGroup
+            aria-label="Viewport controls"
+            className="flex items-center gap-1"
+          >
+            <Tooltip content="Zoom Out" position="bottom">
               <Button
                 variant="ghost"
                 size="sm"
                 onClick={handleZoomOut}
+                disabled={controls.zoom <= 1}
                 aria-label="Zoom Out"
                 className="h-8 w-8 p-0 inline-flex items-center justify-center text-[var(--color-fg-muted)] hover:text-[var(--color-fg-default)]"
-                leadingIcon={<ZoomOut className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />}
+                leadingIcon={
+                  <ZoomOut className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+                }
               />
             </Tooltip>
-            <Tooltip content="Zoom In (+)" position="bottom">
+            <span className="font-mono text-[11px] px-1.5 text-[var(--color-fg-muted)] tabular-nums">
+              {controls.zoom.toFixed(1)}×
+            </span>
+            <Tooltip content="Zoom In (centered on playhead)" position="bottom">
               <Button
                 variant="ghost"
                 size="sm"
                 onClick={handleZoomIn}
+                disabled={controls.zoom >= 20}
                 aria-label="Zoom In"
                 className="h-8 w-8 p-0 inline-flex items-center justify-center text-[var(--color-fg-muted)] hover:text-[var(--color-fg-default)]"
-                leadingIcon={<ZoomIn className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />}
+                leadingIcon={
+                  <ZoomIn className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+                }
               />
             </Tooltip>
             <Tooltip content="Pan Left" position="bottom">
@@ -1132,9 +1565,12 @@ function RealityRewindContent() {
                 variant="ghost"
                 size="sm"
                 onClick={handlePanLeft}
+                disabled={visibleWindow.clampedOffset <= 0}
                 aria-label="Pan Left"
                 className="h-8 w-8 p-0 inline-flex items-center justify-center text-[var(--color-fg-muted)] hover:text-[var(--color-fg-default)]"
-                leadingIcon={<ArrowLeft className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />}
+                leadingIcon={
+                  <ArrowLeft className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+                }
               />
             </Tooltip>
             <Tooltip content="Pan Right" position="bottom">
@@ -1142,9 +1578,12 @@ function RealityRewindContent() {
                 variant="ghost"
                 size="sm"
                 onClick={handlePanRight}
+                disabled={visibleWindow.clampedOffset >= visibleWindow.maxOffset - 1e-6}
                 aria-label="Pan Right"
                 className="h-8 w-8 p-0 inline-flex items-center justify-center text-[var(--color-fg-muted)] hover:text-[var(--color-fg-default)]"
-                leadingIcon={<ArrowRight className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />}
+                leadingIcon={
+                  <ArrowRight className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+                }
               />
             </Tooltip>
             <Tooltip content="Fit Incident to View" position="bottom">
@@ -1154,19 +1593,23 @@ function RealityRewindContent() {
                 onClick={handleFitIncident}
                 aria-label="Fit Incident to View"
                 className="h-8 px-2.5 text-xs font-medium inline-flex items-center gap-1 text-[var(--color-fg-muted)] hover:text-[var(--color-fg-default)]"
-                leadingIcon={<Maximize className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />}
+                leadingIcon={
+                  <Maximize className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+                }
               >
                 Fit
               </Button>
             </Tooltip>
-            <Tooltip content="Reset View" position="bottom">
+            <Tooltip content="Reset View & Calipers" position="bottom">
               <Button
                 variant="ghost"
                 size="sm"
                 onClick={handleReset}
                 aria-label="Reset View"
                 className="h-8 w-8 p-0 inline-flex items-center justify-center text-[var(--color-fg-muted)] hover:text-[var(--color-fg-default)]"
-                leadingIcon={<RotateCcw className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />}
+                leadingIcon={
+                  <RotateCcw className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+                }
               />
             </Tooltip>
           </ToolbarGroup>
@@ -1174,27 +1617,40 @@ function RealityRewindContent() {
           <ToolbarSeparator />
 
           {/* Diagnostics Toggles Cluster */}
-          <ToolbarGroup aria-label="Diagnostics" className="flex items-center gap-1.5">
-            <Tooltip content="Toggle Clock Domain Comparison & Skew Analysis" position="bottom">
+          <ToolbarGroup
+            aria-label="Diagnostics"
+            className="flex items-center gap-1.5"
+          >
+            <Tooltip
+              content="Toggle Clock Domain Comparison & Measured Skew Analysis"
+              position="bottom"
+            >
               <Button
                 variant={controls.showClockDomains ? "primary" : "ghost"}
                 size="sm"
                 onClick={handleToggleClockDomains}
                 aria-label="Toggle Clock Domain Comparison"
                 className="h-8 px-2.5 text-xs font-medium inline-flex items-center gap-1.5"
-                leadingIcon={<Globe className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />}
+                leadingIcon={
+                  <Globe className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+                }
               >
                 Clock Domains {controls.showClockDomains ? "ON" : "OFF"}
               </Button>
             </Tooltip>
-            <Tooltip content="Toggle Clock Correction Visibility" position="bottom">
+            <Tooltip
+              content="Toggle between Calibrated Clocks (ON) and Raw Unaligned Clocks (OFF)"
+              position="bottom"
+            >
               <Button
                 variant={controls.showClockCorrection ? "primary" : "ghost"}
                 size="sm"
                 onClick={handleToggleClockCorrection}
                 aria-label="Toggle Clock Correction Visibility"
                 className="h-8 px-2.5 text-xs font-medium inline-flex items-center gap-1.5"
-                leadingIcon={<Timer className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />}
+                leadingIcon={
+                  <Timer className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+                }
               >
                 Clock Correction {controls.showClockCorrection ? "ON" : "OFF"}
               </Button>
@@ -1204,8 +1660,13 @@ function RealityRewindContent() {
           <ToolbarSeparator />
 
           {/* Time Range Window */}
-          <ToolbarGroup aria-label="Time window" className="flex items-center gap-1.5">
-            <ToolbarTitle className="text-xs font-mono text-[var(--color-fg-muted)]">Window:</ToolbarTitle>
+          <ToolbarGroup
+            aria-label="Time window"
+            className="flex items-center gap-1.5"
+          >
+            <ToolbarTitle className="text-xs font-mono text-[var(--color-fg-muted)]">
+              Window:
+            </ToolbarTitle>
             <ToolbarItem>
               <div className="flex items-center gap-1 font-mono text-xs">
                 <Input
@@ -1213,7 +1674,12 @@ function RealityRewindContent() {
                   value={timeRange.start}
                   min={0}
                   step={0.001}
-                  onChange={(e) => handleTimeRangeChange({ start: Number(e.target.value), end: timeRange.end })}
+                  onChange={(e) =>
+                    handleTimeRangeChange({
+                      start: Number(e.target.value),
+                      end: timeRange.end,
+                    })
+                  }
                   className="w-20 h-8 text-center font-mono text-xs"
                   placeholder="Start"
                   aria-label="Start time"
@@ -1224,7 +1690,12 @@ function RealityRewindContent() {
                   value={timeRange.end}
                   min={0}
                   step={0.001}
-                  onChange={(e) => handleTimeRangeChange({ start: timeRange.start, end: Number(e.target.value) })}
+                  onChange={(e) =>
+                    handleTimeRangeChange({
+                      start: timeRange.start,
+                      end: Number(e.target.value),
+                    })
+                  }
                   className="w-20 h-8 text-center font-mono text-xs"
                   placeholder="End"
                   aria-label="End time"
@@ -1235,38 +1706,150 @@ function RealityRewindContent() {
         </Toolbar>
 
         {/* Synchronized Multi-Lane Reality Timeline */}
-        <InstrumentPanel title="Synchronized Multi-Lane Reality Timeline" subtitle="Multi-source temporal registration with Kalman phase alignment">
+        <InstrumentPanel
+          title="Synchronized Multi-Lane Reality Timeline"
+          subtitle="Multi-source temporal registration, A–B propagation caliper & burst density"
+        >
           <div className="space-y-4">
-            {/* Top Telemetry & Scrubber Header */}
-            <div className="p-3.5 rounded-[var(--radius-md)] bg-[var(--color-canvas-inset)] border border-[var(--color-border-default)] flex flex-wrap items-center justify-between gap-3">
-              <div className="flex items-center gap-3 font-mono text-xs">
-                <span className="font-semibold text-[var(--color-fg-muted)]">
-                  BASE: <span className="text-[var(--color-fg-default)]">+{timeRange.start.toFixed(3)}s</span>
-                </span>
-                <span className="text-[var(--color-border-default)]">|</span>
-                <span className="font-semibold text-[var(--color-fg-muted)]">
-                  FINAL: <span className="text-[var(--color-fg-default)]">+{timeRange.end.toFixed(3)}s</span>
-                </span>
-                <span className="text-[var(--color-border-default)]">|</span>
-                <span className="text-[var(--color-fg-muted)]">
-                  SPAN: <span className="text-[var(--color-accent-fg)] font-semibold">{duration.toFixed(3)}s</span>
-                </span>
+            {/* Top Telemetry, Caliper & Bookmark Bar */}
+            <div className="p-3.5 rounded-[var(--radius-md)] bg-[var(--color-canvas-inset)] border border-[var(--color-border-default)] space-y-3">
+              <div className="flex flex-wrap items-center justify-between gap-3">
+                <div className="flex flex-wrap items-center gap-3 font-mono text-xs">
+                  <span className="font-semibold text-[var(--color-fg-muted)]">
+                    VIEW:{" "}
+                    <span className="text-[var(--color-fg-default)] tabular-nums">
+                      +{visibleWindow.viewStart.toFixed(3)}s → +
+                      {visibleWindow.viewEnd.toFixed(3)}s
+                    </span>
+                  </span>
+                  <span className="text-[var(--color-border-default)]">|</span>
+                  <span className="text-[var(--color-fg-muted)]">
+                    SPAN:{" "}
+                    <span className="text-[var(--color-accent-fg)] font-semibold tabular-nums">
+                      {visibleWindow.visibleSpan.toFixed(3)}s
+                    </span>
+                    {controls.zoom > 1 && (
+                      <span className="text-[var(--color-fg-subtle)] ml-1">
+                        (of {fullDuration.toFixed(3)}s)
+                      </span>
+                    )}
+                  </span>
+                  {firstFailureEvent && (
+                    <>
+                      <span className="text-[var(--color-border-default)]">|</span>
+                      <span className="text-[var(--color-danger-fg)] tabular-nums">
+                        t − t_fault:{" "}
+                        {(() => {
+                          const tf = getEventDisplayTime(
+                            firstFailureEvent,
+                            controls.showClockCorrection
+                          );
+                          const delta = currentTime - tf;
+                          return `${delta >= 0 ? "+" : ""}${delta.toFixed(3)}s`;
+                        })()}
+                      </span>
+                    </>
+                  )}
+                </div>
+
+                <div className="flex flex-wrap items-center gap-2">
+                  {/* A-B Caliper Quick Controls */}
+                  <Button
+                    variant={caliperA ? "primary" : "outline"}
+                    size="sm"
+                    onClick={() =>
+                      setCaliperA({
+                        time: currentTime,
+                        eventId: currentEvent?.event_id,
+                        label: currentEvent?.event_id || `+${currentTime.toFixed(3)}s`,
+                      })
+                    }
+                    className="h-7 px-2 text-[11px] font-mono"
+                  >
+                    Pin A ({caliperA ? `+${caliperA.time.toFixed(3)}s` : "set"})
+                  </Button>
+                  <Button
+                    variant={caliperB ? "primary" : "outline"}
+                    size="sm"
+                    onClick={() =>
+                      setCaliperB({
+                        time: currentTime,
+                        eventId: currentEvent?.event_id,
+                        label: currentEvent?.event_id || `+${currentTime.toFixed(3)}s`,
+                      })
+                    }
+                    className="h-7 px-2 text-[11px] font-mono"
+                  >
+                    Pin B ({caliperB ? `+${caliperB.time.toFixed(3)}s` : "set"})
+                  </Button>
+                  {(caliperA || caliperB) && (
+                    <Button
+                      variant="ghost"
+                      size="sm"
+                      onClick={() => {
+                        setCaliperA(null);
+                        setCaliperB(null);
+                      }}
+                      aria-label="Clear A-B caliper"
+                      className="h-7 px-1.5 text-[11px] font-mono text-[var(--color-fg-muted)]"
+                    >
+                      Clear A–B
+                    </Button>
+                  )}
+
+                  <span className="text-[11px] font-mono uppercase text-[var(--color-fg-muted)] tracking-wider ml-1">
+                    Playhead:
+                  </span>
+                  <span className="font-mono text-sm font-bold text-[var(--color-accent-fg)] bg-[var(--color-accent-muted)] px-2.5 py-0.5 rounded-[var(--radius-sm)] border border-[var(--color-accent-muted)] tabular-nums shadow-sm">
+                    t = +{currentTime.toFixed(3)}s
+                  </span>
+                </div>
               </div>
 
-              <div className="flex items-center gap-2">
-                <span className="text-[11px] font-mono uppercase text-[var(--color-fg-muted)] tracking-wider">Playhead:</span>
-                <span className="font-mono text-sm font-bold text-[var(--color-accent-fg)] bg-[var(--color-accent-muted)] px-2.5 py-0.5 rounded-[var(--radius-sm)] border border-[var(--color-accent-muted)] tabular-nums shadow-sm">
-                  t = +{currentTime.toFixed(3)}s
-                </span>
-              </div>
+              {/* A-B Propagation Caliper Readout Banner */}
+              {caliperMetrics && (
+                <div className="flex flex-wrap items-center justify-between gap-3 px-3 py-2 rounded-[var(--radius-sm)] bg-[var(--color-canvas-subtle)] border border-[var(--color-accent-fg)]/30 font-mono text-xs">
+                  <div className="flex flex-wrap items-center gap-3">
+                    <span className="font-bold text-[var(--color-accent-fg)]">
+                      CALIPER {caliperMetrics.direction}
+                    </span>
+                    <span className="text-[var(--color-fg-default)] tabular-nums">
+                      Δt ={" "}
+                      <strong>
+                        {caliperMetrics.deltaS >= 0 ? "+" : ""}
+                        {caliperMetrics.deltaS.toFixed(3)}s
+                      </strong>{" "}
+                      ({caliperMetrics.deltaMs >= 0 ? "+" : ""}
+                      {caliperMetrics.deltaMs.toFixed(1)} ms)
+                    </span>
+                    <span className="text-[var(--color-fg-muted)]">
+                      Window events:{" "}
+                      <strong className="text-[var(--color-fg-default)]">
+                        {caliperMetrics.interveningCount}
+                      </strong>
+                      {caliperMetrics.interveningErrors > 0 && (
+                        <span className="text-[var(--color-danger-fg)] ml-1.5">
+                          ({caliperMetrics.interveningErrors} fault/error)
+                        </span>
+                      )}
+                    </span>
+                  </div>
+                  <span className="text-[11px] text-[var(--color-fg-subtle)]">
+                    A: {caliperA?.label} · B: {caliperB?.label}
+                  </span>
+                </div>
+              )}
 
-              {/* Slider for precision keyboard/touch control */}
-              <div className="w-full pt-1">
+              {/* Slider + Bookmark Frame Strip */}
+              <div className="space-y-2">
                 <Slider
-                  min={timeRange.start}
-                  max={timeRange.end}
+                  min={visibleWindow.viewStart}
+                  max={visibleWindow.viewEnd}
                   step={0.001}
-                  value={currentTime}
+                  value={Math.min(
+                    visibleWindow.viewEnd,
+                    Math.max(visibleWindow.viewStart, currentTime)
+                  )}
                   onValueChange={(value: number) => {
                     setCurrentTime(value);
                     setSelectedEventId(null);
@@ -1275,14 +1858,126 @@ function RealityRewindContent() {
                   className="w-full"
                   showValue={false}
                 />
+
+                {/* Persistent Frame Bookmark Bar */}
+                <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
+                  <div className="flex items-center gap-1.5 flex-1 min-w-[220px]">
+                    <Input
+                      type="text"
+                      value={bookmarkLabel}
+                      onChange={(e) => setBookmarkLabel(e.target.value)}
+                      placeholder="Bookmark note at playhead..."
+                      aria-label="Bookmark label"
+                      size="sm"
+                      className="h-7 max-w-[260px] text-xs font-mono"
+                    />
+                    <Button
+                      variant="secondary"
+                      size="sm"
+                      onClick={() => void handleAddBookmark()}
+                      disabled={!incidentId}
+                      className="h-7 px-2.5 text-xs font-medium inline-flex items-center gap-1"
+                      leadingIcon={<Clock className="h-3 w-3 text-amber-400" />}
+                    >
+                      Bookmark Frame
+                    </Button>
+                  </div>
+
+                  {projectBookmarks.length > 0 && (
+                    <div className="flex flex-wrap items-center gap-1.5">
+                      <span className="text-[10px] font-mono uppercase text-[var(--color-fg-muted)]">
+                        Saved Bookmarks:
+                      </span>
+                      {projectBookmarks.map((bm) => {
+                        const bmSec = (bm.timestamp_ms ?? 0) / 1000;
+                        return (
+                          <span
+                            key={bm.id}
+                            className="inline-flex items-center gap-1 rounded bg-amber-500/10 border border-amber-500/30 px-2 py-0.5 text-[11px] font-mono text-amber-300"
+                          >
+                            <button
+                              type="button"
+                              onClick={() => setCurrentTime(parseFloat(bmSec.toFixed(3)))}
+                              className="hover:underline cursor-pointer"
+                              title={bm.note || `Seek to +${bmSec.toFixed(3)}s`}
+                            >
+                              +{bmSec.toFixed(3)}s · {bm.label}
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => {
+                                removeBookmark(bm.id);
+                                void saveProject();
+                              }}
+                              aria-label={`Remove bookmark ${bm.label}`}
+                              className="text-amber-400/70 hover:text-amber-200 cursor-pointer"
+                            >
+                              <Trash2 className="h-2.5 w-2.5" />
+                            </button>
+                          </span>
+                        );
+                      })}
+                    </div>
+                  )}
+                </div>
               </div>
             </div>
 
+            {/* Off-screen event indicators when zoomed */}
+            {(offscreenCounts.before > 0 || offscreenCounts.after > 0) && (
+              <div className="flex items-center justify-between px-3 py-1.5 rounded bg-[var(--color-canvas-subtle)] border border-[var(--color-border-default)] font-mono text-[11px] text-[var(--color-fg-muted)]">
+                <span>
+                  {offscreenCounts.before > 0
+                    ? `◀ ${offscreenCounts.before} event(s) earlier than +${visibleWindow.viewStart.toFixed(3)}s`
+                    : "At incident start"}
+                </span>
+                <span>
+                  {offscreenCounts.after > 0
+                    ? `${offscreenCounts.after} event(s) later than +${visibleWindow.viewEnd.toFixed(3)}s ▶`
+                    : "At incident end"}
+                </span>
+              </div>
+            )}
+
             {/* Unified Timeline Matrix Studio Canvas */}
             <div className="rounded-[var(--radius-md)] border border-[var(--color-border-default)] bg-[var(--color-canvas)] overflow-hidden shadow-sm">
+              {/* Event & Error Burst Density Strip */}
+              <div className="flex items-stretch border-b border-[var(--color-border-default)] bg-[var(--color-canvas-inset)] select-none">
+                <div className="w-48 sm:w-56 shrink-0 px-3 py-1.5 border-r border-[var(--color-border-default)] flex items-center justify-between">
+                  <span className="text-[10px] font-mono uppercase tracking-wider text-[var(--color-fg-muted)]">
+                    Burst Density
+                  </span>
+                  <span className="text-[10px] font-mono text-[var(--color-fg-subtle)]">
+                    peak {densityBins.maxTotal}/bin
+                  </span>
+                </div>
+                <div className="flex-1 h-7 px-2 py-1 flex items-end gap-[2px]">
+                  {densityBins.bins.map((b, idx) => {
+                    const heightPct =
+                      b.total > 0
+                        ? Math.max(18, Math.round((b.total / densityBins.maxTotal) * 100))
+                        : 8;
+                    const hasErrors = b.errors > 0;
+                    return (
+                      <div
+                        key={idx}
+                        style={{ height: `${heightPct}%` }}
+                        title={`${b.total} event(s), ${b.errors} fault/error(s)`}
+                        className={`flex-1 rounded-t-[1px] transition-all ${
+                          hasErrors
+                            ? "bg-red-500/80"
+                            : b.total > 0
+                              ? "bg-sky-400/50"
+                              : "bg-[var(--color-border-muted)]/40"
+                        }`}
+                      />
+                    );
+                  })}
+                </div>
+              </div>
+
               {/* Master Time Ruler Header Row */}
               <div className="flex items-stretch border-b border-[var(--color-border-default)] bg-[var(--color-canvas-subtle)]/70 select-none">
-                {/* Lane Column Header */}
                 <div className="w-48 sm:w-56 shrink-0 px-3 py-2 border-r border-[var(--color-border-default)] flex items-center justify-between bg-[var(--color-canvas-inset)]">
                   <span className="text-[10px] font-mono font-bold tracking-wider text-[var(--color-fg-muted)] uppercase">
                     Signal Domain Lane
@@ -1292,13 +1987,11 @@ function RealityRewindContent() {
                   </span>
                 </div>
 
-                {/* Ruler Track Area */}
                 <div
                   ref={timelineTrackRef}
                   onPointerDown={handlePointerDownTimeline}
                   className="flex-1 relative h-9 cursor-pointer select-none overflow-visible"
                 >
-                  {/* Tick Marks & Labels */}
                   {timeTicks.map((tick, i) => (
                     <div
                       key={i}
@@ -1312,16 +2005,44 @@ function RealityRewindContent() {
                     </div>
                   ))}
 
+                  {/* Saved Bookmark Flags on Ruler */}
+                  {projectBookmarks.map((bm) => {
+                    const bmSec = (bm.timestamp_ms ?? 0) / 1000;
+                    if (
+                      bmSec < visibleWindow.viewStart ||
+                      bmSec > visibleWindow.viewEnd
+                    )
+                      return null;
+                    const pct =
+                      ((bmSec - visibleWindow.viewStart) /
+                        visibleWindow.visibleSpan) *
+                      100;
+                    return (
+                      <div
+                        key={bm.id}
+                        style={{ left: `${pct}%` }}
+                        title={`Bookmark: ${bm.label} (+${bmSec.toFixed(3)}s)`}
+                        className="absolute bottom-0 -translate-x-1/2 z-20 pointer-events-none"
+                      >
+                        <div className="px-1 py-0.2 bg-amber-500 text-black text-[8px] font-mono font-bold rounded-t leading-tight">
+                          BM
+                        </div>
+                      </div>
+                    );
+                  })}
+
                   {/* Scrubber Playhead Badge Handle on the Ruler */}
-                  <div
-                    style={{ left: `${playheadPercent}%` }}
-                    className="absolute top-0 bottom-0 -translate-x-1/2 z-30 pointer-events-none flex flex-col items-center"
-                  >
-                    <div className="px-1.5 py-0.5 bg-[var(--color-accent-fg)] text-[var(--color-canvas)] text-[9px] font-mono font-bold rounded shadow-md leading-none whitespace-nowrap">
-                      +{currentTime.toFixed(3)}s
+                  {isPlayheadInView && (
+                    <div
+                      style={{ left: `${playheadPercent}%` }}
+                      className="absolute top-0 bottom-0 -translate-x-1/2 z-30 pointer-events-none flex flex-col items-center"
+                    >
+                      <div className="px-1.5 py-0.5 bg-[var(--color-accent-fg)] text-[var(--color-canvas)] text-[9px] font-mono font-bold rounded shadow-md leading-none whitespace-nowrap">
+                        +{currentTime.toFixed(3)}s
+                      </div>
+                      <div className="w-0 h-0 border-l-[4px] border-l-transparent border-r-[4px] border-r-transparent border-t-[4px] border-t-[var(--color-accent-fg)]" />
                     </div>
-                    <div className="w-0 h-0 border-l-[4px] border-l-transparent border-r-[4px] border-r-transparent border-t-[4px] border-t-[var(--color-accent-fg)]" />
-                  </div>
+                  )}
                 </div>
               </div>
 
@@ -1330,7 +2051,7 @@ function RealityRewindContent() {
                 onPointerDown={handlePointerDownTimeline}
                 className="relative cursor-pointer divide-y divide-[var(--color-border-muted)] bg-[var(--color-canvas-inset)]"
               >
-                {/* Background Vertical Grid Lines Across All Lanes */}
+                {/* Background Vertical Grid Lines, Caliper Lines & Playhead */}
                 <div className="absolute inset-y-0 left-48 sm:left-56 right-0 pointer-events-none z-0">
                   {timeTicks.map((tick, i) => (
                     <div
@@ -1341,16 +2062,59 @@ function RealityRewindContent() {
                   ))}
 
                   {/* Shaded Elapsed Replay Time Region */}
-                  <div
-                    style={{ width: `${playheadPercent}%` }}
-                    className="absolute inset-y-0 left-0 bg-gradient-to-r from-[var(--color-accent-subtle)]/30 to-[var(--color-accent-subtle)]/10 border-r border-[var(--color-accent-fg)]/30 pointer-events-none"
-                  />
+                  {isPlayheadInView && (
+                    <div
+                      style={{ width: `${playheadPercent}%` }}
+                      className="absolute inset-y-0 left-0 bg-gradient-to-r from-[var(--color-accent-subtle)]/30 to-[var(--color-accent-subtle)]/10 border-r border-[var(--color-accent-fg)]/30 pointer-events-none"
+                    />
+                  )}
+
+                  {/* Caliper A & B Vertical Lines */}
+                  {caliperA &&
+                    caliperA.time >= visibleWindow.viewStart &&
+                    caliperA.time <= visibleWindow.viewEnd && (
+                      <div
+                        style={{
+                          left: `${
+                            ((caliperA.time - visibleWindow.viewStart) /
+                              visibleWindow.visibleSpan) *
+                            100
+                          }%`,
+                        }}
+                        className="absolute inset-y-0 w-[1.5px] -ml-[0.75px] bg-amber-400/85 z-20"
+                      >
+                        <span className="absolute top-1 left-1 px-1 rounded bg-amber-400 text-black text-[9px] font-mono font-bold">
+                          A
+                        </span>
+                      </div>
+                    )}
+
+                  {caliperB &&
+                    caliperB.time >= visibleWindow.viewStart &&
+                    caliperB.time <= visibleWindow.viewEnd && (
+                      <div
+                        style={{
+                          left: `${
+                            ((caliperB.time - visibleWindow.viewStart) /
+                              visibleWindow.visibleSpan) *
+                            100
+                          }%`,
+                        }}
+                        className="absolute inset-y-0 w-[1.5px] -ml-[0.75px] bg-emerald-400/85 z-20"
+                      >
+                        <span className="absolute top-1 left-1 px-1 rounded bg-emerald-400 text-black text-[9px] font-mono font-bold">
+                          B
+                        </span>
+                      </div>
+                    )}
 
                   {/* Continuous Master Needle Line */}
-                  <div
-                    style={{ left: `${playheadPercent}%` }}
-                    className="absolute inset-y-0 w-[2px] -ml-[1px] bg-[var(--color-accent-fg)] shadow-[0_0_8px_var(--color-accent-fg)] z-20 pointer-events-none"
-                  />
+                  {isPlayheadInView && (
+                    <div
+                      style={{ left: `${playheadPercent}%` }}
+                      className="absolute inset-y-0 w-[2px] -ml-[1px] bg-[var(--color-accent-fg)] shadow-[0_0_8px_var(--color-accent-fg)] z-20 pointer-events-none"
+                    />
+                  )}
                 </div>
 
                 {/* Individual Lane Rows */}
@@ -1364,7 +2128,11 @@ function RealityRewindContent() {
                     Icon: Zap,
                   };
                   const laneEvents = lane.events;
-                  const activeInLane = laneEvents.filter((e) => (e.relative_timestamp_s ?? 0) <= currentTime);
+                  const activeInLane = laneEvents.filter(
+                    (e) =>
+                      getEventDisplayTime(e, controls.showClockCorrection) <=
+                      currentTime + 1e-6
+                  );
 
                   return (
                     <div
@@ -1378,7 +2146,7 @@ function RealityRewindContent() {
                             className="w-2.5 h-2.5 rounded-full shrink-0 shadow-sm"
                             style={{ backgroundColor: cfg.color }}
                           />
-                          <span className="text-xs font-semibold text-[var(--color-fg-default)] truncate group-hover:text-[var(--color-fg-default)]">
+                          <span className="text-xs font-semibold text-[var(--color-fg-default)] truncate">
                             {lane.name}
                           </span>
                         </div>
@@ -1394,72 +2162,133 @@ function RealityRewindContent() {
                       </div>
 
                       {/* Right Track Area */}
-                      <div className="flex-1 relative flex items-center px-2 min-h-[46px]">
-                        {/* Horizontal Track Guide Line */}
+                      <div className="flex-1 relative flex items-center px-2 min-h-[46px] overflow-hidden">
                         <div className="absolute left-2 right-2 h-[2px] bg-[var(--color-border-default)]/40 rounded-full" />
 
-                        {/* Event Markers on Track */}
                         {laneEvents.map((evt, idx) => {
-                          const evtTime = evt.relative_timestamp_s ?? 0;
-                          const posPercent = Math.min(100, Math.max(0, ((evtTime - timeRange.start) / duration) * 100));
-                          const isPast = evtTime <= currentTime;
+                          const evtTime = getEventDisplayTime(
+                            evt,
+                            controls.showClockCorrection
+                          );
+                          if (
+                            evtTime < visibleWindow.viewStart - 1e-6 ||
+                            evtTime > visibleWindow.viewEnd + 1e-6
+                          ) {
+                            return null;
+                          }
+                          const posPercent = Math.min(
+                            100,
+                            Math.max(
+                              0,
+                              ((evtTime - visibleWindow.viewStart) /
+                                visibleWindow.visibleSpan) *
+                                100
+                            )
+                          );
+                          const isPast = evtTime <= currentTime + 1e-6;
                           const isCurrent = currentEvent?.event_id === evt.event_id;
-                          const isError =
-                            (evt.message ?? "").toLowerCase().includes("halt") ||
-                            (evt.message ?? "").toLowerCase().includes("emergency stop") ||
-                            (evt.status ?? "").toLowerCase() === "error" ||
-                            (evt.status ?? "").toLowerCase() === "failed";
+                          const isError = isEventFailure(evt);
+
+                          // Clock drift vector bar when calibrated vs raw differs >= 0.5ms
+                          const hasRaw =
+                            typeof evt.original_timestamp_s === "number" &&
+                            !Number.isNaN(evt.original_timestamp_s);
+                          const rawPct = hasRaw
+                            ? Math.min(
+                                100,
+                                Math.max(
+                                  0,
+                                  (((evt.original_timestamp_s as number) -
+                                    visibleWindow.viewStart) /
+                                    visibleWindow.visibleSpan) *
+                                    100
+                                )
+                              )
+                            : posPercent;
+                          const skewMs = hasRaw
+                            ? ((evt.relative_timestamp_s ?? 0) -
+                                (evt.original_timestamp_s as number)) *
+                              1000
+                            : 0;
+                          const showDriftVector =
+                            controls.showClockCorrection &&
+                            hasRaw &&
+                            Math.abs(skewMs) >= 0.5;
 
                           return (
-                            <Tooltip
-                              key={idx}
-                              content={
-                                <div className="space-y-1 text-left font-mono text-[11px] max-w-[280px]">
-                                  <div className="flex items-center justify-between gap-2 border-b border-white/10 pb-1">
-                                    <span className="font-bold text-[var(--color-accent-fg)]">+{evtTime.toFixed(3)}s</span>
-                                    <span className="uppercase text-[10px] text-[var(--color-fg-subtle)]">{evt.source_type ?? lane.id}</span>
+                            <div key={evt.event_id ?? idx}>
+                              {showDriftVector && (
+                                <div
+                                  style={{
+                                    left: `${Math.min(rawPct, posPercent)}%`,
+                                    width: `${Math.max(1, Math.abs(posPercent - rawPct))}%`,
+                                  }}
+                                  className="absolute top-1/2 -translate-y-1/2 h-[3px] bg-amber-400/60 pointer-events-none z-5"
+                                />
+                              )}
+                              <Tooltip
+                                content={
+                                  <div className="space-y-1 text-left font-mono text-[11px] max-w-[280px]">
+                                    <div className="flex items-center justify-between gap-2 border-b border-white/10 pb-1">
+                                      <span className="font-bold text-[var(--color-accent-fg)]">
+                                        +{evtTime.toFixed(3)}s
+                                      </span>
+                                      <span className="uppercase text-[10px] text-[var(--color-fg-subtle)]">
+                                        {evt.source_type ?? lane.id}
+                                      </span>
+                                    </div>
+                                    <p className="font-sans text-xs text-white font-normal line-clamp-2">
+                                      {evt.message}
+                                    </p>
+                                    {hasRaw && Math.abs(skewMs) >= 0.01 && (
+                                      <div className="text-[10px] text-amber-300">
+                                        Clock skew: {skewMs >= 0 ? "+" : ""}
+                                        {skewMs.toFixed(2)} ms
+                                      </div>
+                                    )}
                                   </div>
-                                  <p className="font-sans text-xs text-white font-normal line-clamp-2">{evt.message}</p>
-                                </div>
-                              }
-                              position="top"
-                            >
-                              <button
-                                type="button"
-                                data-event-marker="true"
-                                onClick={(e) => {
-                                  e.stopPropagation();
-                                  setCurrentTime(parseFloat(evtTime.toFixed(3)));
-                                  handleSelectEvent(evt.event_id ?? null);
-                                }}
-                                style={{ left: `${posPercent}%` }}
-                                className={`absolute -translate-x-1/2 -translate-y-1/2 top-1/2 transition-all cursor-pointer z-10 ${
-                                  isCurrent
-                                    ? "scale-125 z-40 ring-2 ring-[var(--color-accent-fg)] ring-offset-2 ring-offset-[var(--color-canvas)]"
-                                    : "hover:scale-125 hover:z-30"
-                                }`}
-                                aria-label={`Event at ${evtTime.toFixed(3)}s: ${evt.message}`}
+                                }
+                                position="top"
                               >
-                                {isError ? (
-                                  <div className="w-5 h-5 rounded-md bg-[var(--color-danger-emphasis)] text-[var(--color-fg-on-emphasis)] flex items-center justify-center shadow-[0_0_8px_rgba(248,81,73,0.8)] border border-[var(--color-danger-fg)]">
-                                    <AlertTriangle className="h-3 w-3 stroke-[2.5]" />
-                                  </div>
-                                ) : (
-                                  <div
-                                    className={`w-3.5 h-3.5 rounded-full border-2 border-[var(--color-canvas)] transition-colors shadow-sm ${
-                                      isCurrent
-                                        ? "bg-[var(--color-accent-fg)] ring-1 ring-white"
-                                        : isPast
-                                        ? "opacity-95"
-                                        : "opacity-45 hover:opacity-100"
-                                    }`}
-                                    style={{
-                                      backgroundColor: isCurrent ? "var(--color-accent-fg)" : cfg.color,
-                                    }}
-                                  />
-                                )}
-                              </button>
-                            </Tooltip>
+                                <button
+                                  type="button"
+                                  data-event-marker="true"
+                                  onClick={(e) => {
+                                    e.stopPropagation();
+                                    setCurrentTime(parseFloat(evtTime.toFixed(3)));
+                                    handleSelectEvent(evt.event_id ?? null);
+                                  }}
+                                  style={{ left: `${posPercent}%` }}
+                                  className={`absolute -translate-x-1/2 -translate-y-1/2 top-1/2 transition-all cursor-pointer z-10 ${
+                                    isCurrent
+                                      ? "scale-125 z-40 ring-2 ring-[var(--color-accent-fg)] ring-offset-2 ring-offset-[var(--color-canvas)]"
+                                      : "hover:scale-125 hover:z-30"
+                                  }`}
+                                  aria-label={`Event at ${evtTime.toFixed(3)}s: ${evt.message}`}
+                                >
+                                  {isError ? (
+                                    <div className="w-5 h-5 rounded-md bg-[var(--color-danger-emphasis)] text-[var(--color-fg-on-emphasis)] flex items-center justify-center shadow-[0_0_8px_rgba(248,81,73,0.8)] border border-[var(--color-danger-fg)]">
+                                      <AlertTriangle className="h-3 w-3 stroke-[2.5]" />
+                                    </div>
+                                  ) : (
+                                    <div
+                                      className={`w-3.5 h-3.5 rounded-full border-2 border-[var(--color-canvas)] transition-colors shadow-sm ${
+                                        isCurrent
+                                          ? "bg-[var(--color-accent-fg)] ring-1 ring-white"
+                                          : isPast
+                                            ? "opacity-95"
+                                            : "opacity-45 hover:opacity-100"
+                                      }`}
+                                      style={{
+                                        backgroundColor: isCurrent
+                                          ? "var(--color-accent-fg)"
+                                          : cfg.color,
+                                      }}
+                                    />
+                                  )}
+                                </button>
+                              </Tooltip>
+                            </div>
                           );
                         })}
                       </div>
@@ -1469,28 +2298,69 @@ function RealityRewindContent() {
               </div>
             </div>
 
-            {/* Clock Alignment & Drift Diagnostics (Collapsible / When Active) */}
-            {(controls.showClockDomains || controls.showClockCorrection) && (
-              <div className="p-3.5 rounded-[var(--radius-md)] bg-[var(--color-canvas-subtle)] border border-[var(--color-border-default)] space-y-2 animate-fade-in text-xs font-mono">
-                <div className="flex items-center justify-between border-b border-[var(--color-border-default)] pb-1.5">
+            {/* Real Clock Alignment & Drift Diagnostics */}
+            {(controls.showClockDomains || !controls.showClockCorrection) && (
+              <div className="p-3.5 rounded-[var(--radius-md)] bg-[var(--color-canvas-subtle)] border border-[var(--color-border-default)] space-y-2.5 animate-fade-in text-xs font-mono">
+                <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[var(--color-border-default)] pb-1.5">
                   <div className="flex items-center gap-2">
                     <Globe className="h-4 w-4 text-[var(--color-accent-fg)]" />
-                    <span className="font-semibold text-[var(--color-fg-default)]">Clock Domain Diagnostics & Phase Alignment</span>
+                    <span className="font-semibold text-[var(--color-fg-default)]">
+                      Clock Domain Diagnostics & Measured Skew
+                    </span>
                   </div>
-                  <Badge tone="success" dot size="sm">Synchronized (Kalman Filter)</Badge>
+                  <Badge
+                    tone={controls.showClockCorrection ? "success" : "amber"}
+                    dot
+                    size="sm"
+                  >
+                    {controls.showClockCorrection
+                      ? "Calibrated Timestamps Active"
+                      : "Showing Raw Uncalibrated Clocks"}
+                  </Badge>
                 </div>
-                <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 gap-3 pt-1 text-[11px]">
+                <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-4 gap-3 pt-1 text-[11px]">
                   <div className="flex justify-between p-2 rounded bg-[var(--color-canvas-inset)] border border-[var(--color-border-muted)]">
-                    <span className="text-[var(--color-fg-muted)]">Active Domains:</span>
-                    <span className="text-[var(--color-fg-default)] font-semibold">{Object.keys(clockDomains).length || 4} domains</span>
+                    <span className="text-[var(--color-fg-muted)]">
+                      Observed Domains:
+                    </span>
+                    <span className="text-[var(--color-fg-default)] font-semibold tabular-nums">
+                      {clockDiagnostics.domainCount}{" "}
+                      {clockDiagnostics.domainCount === 1 ? "domain" : "domains"}
+                    </span>
                   </div>
                   <div className="flex justify-between p-2 rounded bg-[var(--color-canvas-inset)] border border-[var(--color-border-muted)]">
-                    <span className="text-[var(--color-fg-muted)]">Max Phase Skew:</span>
-                    <span className="text-[var(--color-attention-fg)] font-semibold">0.428 ms</span>
+                    <span className="text-[var(--color-fg-muted)]">
+                      Max / RMS Skew:
+                    </span>
+                    <span className="text-[var(--color-attention-fg)] font-semibold tabular-nums">
+                      {clockDiagnostics.measuredEvents > 0
+                        ? `${clockDiagnostics.maxAbsSkewMs.toFixed(2)} / ${clockDiagnostics.rmsSkewMs.toFixed(2)} ms`
+                        : "0.00 ms (single ref)"}
+                    </span>
                   </div>
                   <div className="flex justify-between p-2 rounded bg-[var(--color-canvas-inset)] border border-[var(--color-border-muted)]">
-                    <span className="text-[var(--color-fg-muted)]">Temporal Confidence:</span>
-                    <span className="text-[var(--color-success-fg)] font-semibold">99.8%</span>
+                    <span className="text-[var(--color-fg-muted)]">
+                      Order Inversions:
+                    </span>
+                    <span
+                      className={`font-semibold tabular-nums ${
+                        clockDiagnostics.outOfOrderCount > 0
+                          ? "text-[var(--color-danger-fg)]"
+                          : "text-[var(--color-fg-default)]"
+                      }`}
+                    >
+                      {clockDiagnostics.outOfOrderCount} events
+                    </span>
+                  </div>
+                  <div className="flex justify-between p-2 rounded bg-[var(--color-canvas-inset)] border border-[var(--color-border-muted)]">
+                    <span className="text-[var(--color-fg-muted)]">
+                      Analysis Confidence:
+                    </span>
+                    <span className="text-[var(--color-success-fg)] font-semibold tabular-nums">
+                      {clockDiagnostics.confidence !== null
+                        ? `${(clockDiagnostics.confidence * 100).toFixed(1)}%`
+                        : "N/A"}
+                    </span>
                   </div>
                 </div>
               </div>
@@ -1504,8 +2374,13 @@ function RealityRewindContent() {
               <div className="flex flex-wrap gap-3">
                 {Object.entries(laneConfigs).map(([id, cfg]) => (
                   <div key={id} className="flex items-center gap-1.5">
-                    <div className="w-2.5 h-2.5 rounded-full shrink-0" style={{ backgroundColor: cfg.color }} />
-                    <span className="text-[var(--color-fg-muted)] font-medium text-[11px]">{cfg.name}</span>
+                    <div
+                      className="w-2.5 h-2.5 rounded-full shrink-0"
+                      style={{ backgroundColor: cfg.color }}
+                    />
+                    <span className="text-[var(--color-fg-muted)] font-medium text-[11px]">
+                      {cfg.name}
+                    </span>
                   </div>
                 ))}
               </div>
@@ -1514,7 +2389,11 @@ function RealityRewindContent() {
         </InstrumentPanel>
 
         {/* Filters Bar */}
-        <Toolbar bordered={false} aria-label="Timeline filters" className="px-0 py-2 gap-3 bg-transparent">
+        <Toolbar
+          bordered={false}
+          aria-label="Timeline filters"
+          className="px-0 py-2 gap-3 bg-transparent"
+        >
           <ToolbarGroup>
             <ToolbarTitle className="text-xs">Search:</ToolbarTitle>
             <ToolbarItem>
@@ -1523,7 +2402,9 @@ function RealityRewindContent() {
                 placeholder="Search events..."
                 value={searchQuery}
                 onChange={(e) => setSearchQuery(e.target.value)}
-                leftIcon={<Search className="h-4 w-4 text-[var(--color-fg-muted)]" />}
+                leftIcon={
+                  <Search className="h-4 w-4 text-[var(--color-fg-muted)]" />
+                }
                 size="sm"
                 className="w-64 h-8 text-xs"
                 aria-label="Search events"
@@ -1561,7 +2442,9 @@ function RealityRewindContent() {
                 {statusValues.map((status) => (
                   <Button
                     key={status}
-                    variant={evidenceStatusFilter.includes(status) ? "primary" : "secondary"}
+                    variant={
+                      evidenceStatusFilter.includes(status) ? "primary" : "secondary"
+                    }
                     size="sm"
                     onClick={() => handleEvidenceStatusFilterChange(status)}
                     className="h-7 px-2.5 text-xs font-mono"
@@ -1596,59 +2479,118 @@ function RealityRewindContent() {
         </Toolbar>
 
         {/* Active Event Inspector */}
-        <InstrumentPanel title="Active Event Inspector" subtitle="Selected event telemetry, provenance, and causal links">
+        <InstrumentPanel
+          title="Active Event Inspector"
+          subtitle="Selected event telemetry, inter-event deltas, and causal provenance"
+        >
           {currentEvent ? (
             <div className="space-y-5">
-              {/* Event Top Bar */}
               <div className="flex flex-wrap items-center justify-between gap-3 pb-3 border-b border-[var(--color-border-default)]">
-                <div className="flex items-center gap-2.5">
+                <div className="flex flex-wrap items-center gap-2.5">
                   <Badge
                     tone={
                       currentEvent.source_type === "deployment"
                         ? "primary"
                         : currentEvent.source_type === "configuration"
-                        ? "secondary"
-                        : currentEvent.source_type === "log"
-                        ? "danger"
-                        : currentEvent.source_type === "trace"
-                        ? "amber"
-                        : currentEvent.source_type === "metric"
-                        ? "muted"
-                        : currentEvent.source_type === "robotic"
-                        ? "accent"
-                        : currentEvent.source_type === "operator"
-                        ? "secondary"
-                        : currentEvent.source_type === "safety"
-                        ? "danger"
-                        : "primary"
+                          ? "secondary"
+                          : currentEvent.source_type === "log"
+                            ? "danger"
+                            : currentEvent.source_type === "trace"
+                              ? "amber"
+                              : currentEvent.source_type === "metric"
+                                ? "muted"
+                                : currentEvent.source_type === "robotic"
+                                  ? "accent"
+                                  : currentEvent.source_type === "operator"
+                                    ? "secondary"
+                                    : currentEvent.source_type === "safety"
+                                      ? "danger"
+                                      : "primary"
                     }
                   >
                     {currentEvent.source_type ?? "Event"}
                   </Badge>
                   <span className="font-mono text-xs font-semibold text-[var(--color-accent-fg)] bg-[var(--color-accent-muted)] px-2 py-0.5 rounded-[var(--radius-sm)] border border-[var(--color-accent-muted)]">
-                    t={
-                      currentEvent.relative_timestamp_s !== undefined
-                        ? currentEvent.relative_timestamp_s.toFixed(3)
-                        : "0.000"
-                    }s
+                    t=+
+                    {getEventDisplayTime(
+                      currentEvent,
+                      controls.showClockCorrection
+                    ).toFixed(3)}
+                    s
                   </span>
+                  {previousEvent && (
+                    <span className="font-mono text-xs text-[var(--color-fg-muted)]">
+                      Δt prev: +
+                      {(
+                        (getEventDisplayTime(
+                          currentEvent,
+                          controls.showClockCorrection
+                        ) -
+                          getEventDisplayTime(
+                            previousEvent,
+                            controls.showClockCorrection
+                          )) *
+                        1000
+                      ).toFixed(1)}
+                      ms
+                    </span>
+                  )}
                 </div>
-                <div className="flex items-center gap-2">
+                <div className="flex flex-wrap items-center gap-2">
+                  <Button
+                    variant="outline"
+                    size="sm"
+                    onClick={() =>
+                      setCaliperA({
+                        time: getEventDisplayTime(
+                          currentEvent,
+                          controls.showClockCorrection
+                        ),
+                        eventId: currentEvent.event_id,
+                        label: currentEvent.event_id || "Event A",
+                      })
+                    }
+                    className="h-7 px-2 text-[11px] font-mono"
+                  >
+                    Set as A
+                  </Button>
+                  <Button
+                    variant="outline"
+                    size="sm"
+                    onClick={() =>
+                      setCaliperB({
+                        time: getEventDisplayTime(
+                          currentEvent,
+                          controls.showClockCorrection
+                        ),
+                        eventId: currentEvent.event_id,
+                        label: currentEvent.event_id || "Event B",
+                      })
+                    }
+                    className="h-7 px-2 text-[11px] font-mono"
+                  >
+                    Set as B
+                  </Button>
                   <Badge
                     tone={
-                      (currentEvent.message ?? "").toLowerCase().includes("halt") ||
-                      (currentEvent.message ?? "").toLowerCase().includes("emergency stop")
+                      isEventFailure(currentEvent)
                         ? "danger"
-                        : (currentEvent.relative_timestamp_s ?? 0) <= currentTime
-                        ? "success"
-                        : "muted"
+                        : getEventDisplayTime(
+                              currentEvent,
+                              controls.showClockCorrection
+                            ) <= currentTime
+                          ? "success"
+                          : "muted"
                     }
                   >
-                    {(currentEvent.message ?? "").toLowerCase().includes("halt")
+                    {isEventFailure(currentEvent)
                       ? "HALT"
-                      : (currentEvent.relative_timestamp_s ?? 0) <= currentTime
-                      ? "EXECUTED"
-                      : "PENDING"}
+                      : getEventDisplayTime(
+                            currentEvent,
+                            controls.showClockCorrection
+                          ) <= currentTime
+                        ? "EXECUTED"
+                        : "PENDING"}
                   </Badge>
                   {currentEvent.attributes?.reconstructed && (
                     <Badge tone="muted">RECONSTRUCTED</Badge>
@@ -1656,82 +2598,144 @@ function RealityRewindContent() {
                 </div>
               </div>
 
-              {/* Event Headline */}
               <div>
                 <h3 className="text-base font-semibold text-[var(--color-fg-default)] leading-snug">
                   {currentEvent.message}
                 </h3>
                 <p className="text-xs text-[var(--color-fg-muted)] font-mono mt-1 flex items-center gap-2">
-                  <span>Source: <span className="text-[var(--color-fg-default)]/90 font-semibold">{currentEvent.source ?? "in-memory"}</span></span>
+                  <span>
+                    Source:{" "}
+                    <span className="text-[var(--color-fg-default)]/90 font-semibold">
+                      {currentEvent.source ?? "in-memory"}
+                    </span>
+                  </span>
                   {currentEvent.event_id && (
                     <>
                       <span className="text-[var(--color-fg-muted)]">•</span>
-                      <span>ID: <span className="text-[var(--color-accent-fg)]">{currentEvent.event_id}</span></span>
+                      <span>
+                        ID:{" "}
+                        <span className="text-[var(--color-accent-fg)]">
+                          {currentEvent.event_id}
+                        </span>
+                      </span>
                     </>
                   )}
                 </p>
               </div>
 
-              {/* Two-column layout for details */}
               <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
-                {/* Attributes breakdown */}
-                {currentEvent.attributes && Object.keys(currentEvent.attributes).length > 0 && (
-                  <div className="p-3.5 rounded-[var(--radius-md)] bg-[var(--color-canvas)]/40 border border-[var(--color-border-default)] space-y-2">
-                    <p className="text-[11px] font-semibold text-[var(--color-fg-muted)] uppercase tracking-wider">
-                      Event Telemetry Attributes
-                    </p>
-                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 text-xs font-mono">
-                      {Object.entries(currentEvent.attributes).map(([k, v]) => (
-                        <div key={k} className="flex items-center justify-between border-b border-[var(--color-border-muted)] pb-1 gap-2">
-                          <span className="text-[var(--color-fg-muted)] truncate">{k}:</span>
-                          <span className="text-[var(--color-accent-fg)] truncate font-medium">{String(v)}</span>
-                        </div>
-                      ))}
+                {currentEvent.attributes &&
+                  Object.keys(currentEvent.attributes).length > 0 && (
+                    <div className="p-3.5 rounded-[var(--radius-md)] bg-[var(--color-canvas)]/40 border border-[var(--color-border-default)] space-y-2">
+                      <p className="text-[11px] font-semibold text-[var(--color-fg-muted)] uppercase tracking-wider">
+                        Event Telemetry Attributes
+                      </p>
+                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 text-xs font-mono">
+                        {Object.entries(currentEvent.attributes).map(([k, v]) => (
+                          <div
+                            key={k}
+                            className="flex items-center justify-between border-b border-[var(--color-border-muted)] pb-1 gap-2"
+                          >
+                            <span className="text-[var(--color-fg-muted)] truncate">
+                              {k}:
+                            </span>
+                            <span className="text-[var(--color-accent-fg)] truncate font-medium">
+                              {String(v)}
+                            </span>
+                          </div>
+                        ))}
+                      </div>
                     </div>
-                  </div>
-                )}
+                  )}
 
-                {/* Uncertainty, timing, and evidence */}
                 <div className="space-y-4">
                   <div className="p-3.5 rounded-[var(--radius-md)] bg-[var(--color-canvas)]/40 border border-[var(--color-border-default)] space-y-2 text-xs">
                     <p className="text-[11px] font-semibold text-[var(--color-fg-muted)] uppercase tracking-wider mb-1">
-                      Timing & Confidence
+                      Timing, Skew & Confidence
                     </p>
                     <div className="grid grid-cols-2 gap-2">
                       <div className="flex justify-between border-b border-[var(--color-border-muted)] pb-1">
-                        <span className="text-[var(--color-fg-muted)]">Relative Time:</span>
+                        <span className="text-[var(--color-fg-muted)]">
+                          Calibrated Time:
+                        </span>
                         <span className="font-mono text-[var(--color-fg-default)]">
                           {(currentEvent.relative_timestamp_s ?? 0).toFixed(3)}s
                         </span>
                       </div>
                       {currentEvent.original_timestamp_s !== undefined && (
                         <div className="flex justify-between border-b border-[var(--color-border-muted)] pb-1">
-                          <span className="text-[var(--color-fg-muted)]">Original Time:</span>
+                          <span className="text-[var(--color-fg-muted)]">
+                            Raw Clock Time:
+                          </span>
                           <span className="font-mono text-[var(--color-fg-default)]">
                             {currentEvent.original_timestamp_s.toFixed(3)}s
                           </span>
                         </div>
                       )}
+                      {currentEvent.original_timestamp_s !== undefined && (
+                        <div className="flex justify-between border-b border-[var(--color-border-muted)] pb-1">
+                          <span className="text-[var(--color-fg-muted)]">
+                            Clock Skew:
+                          </span>
+                          <span className="font-mono text-amber-300">
+                            {(
+                              ((currentEvent.relative_timestamp_s ?? 0) -
+                                currentEvent.original_timestamp_s) *
+                              1000
+                            ).toFixed(2)}{" "}
+                            ms
+                          </span>
+                        </div>
+                      )}
+                      {firstFailureEvent && (
+                        <div className="flex justify-between border-b border-[var(--color-border-muted)] pb-1">
+                          <span className="text-[var(--color-fg-muted)]">
+                            t − t_fault:
+                          </span>
+                          <span className="font-mono text-[var(--color-danger-fg)]">
+                            {(() => {
+                              const d =
+                                getEventDisplayTime(
+                                  currentEvent,
+                                  controls.showClockCorrection
+                                ) -
+                                getEventDisplayTime(
+                                  firstFailureEvent,
+                                  controls.showClockCorrection
+                                );
+                              return `${d >= 0 ? "+" : ""}${d.toFixed(3)}s`;
+                            })()}
+                          </span>
+                        </div>
+                      )}
                       <div className="flex justify-between border-b border-[var(--color-border-muted)] pb-1">
-                        <span className="text-[var(--color-fg-muted)]">Uncertainty:</span>
+                        <span className="text-[var(--color-fg-muted)]">
+                          Uncertainty:
+                        </span>
                         <span className="font-mono text-[var(--color-fg-default)]">
-                          {((currentEvent.attributes?.uncertainty_ms ?? 0) / 1000).toFixed(3)}s
+                          {(
+                            (currentEvent.attributes?.uncertainty_ms ?? 0) / 1000
+                          ).toFixed(3)}
+                          s
                         </span>
                       </div>
                       <div className="flex justify-between border-b border-[var(--color-border-muted)] pb-1">
-                        <span className="text-[var(--color-fg-muted)]">Confidence:</span>
+                        <span className="text-[var(--color-fg-muted)]">
+                          Confidence:
+                        </span>
                         <span className="font-mono text-[var(--color-success-fg)] font-semibold">
-                          {
-                            (currentEvent.attributes?.confidence ?? analysis?.confidence_score ?? 1)
-                              .toFixed(3)
-                          }
+                          {(
+                            currentEvent.attributes?.confidence ??
+                            analysis?.confidence_score ??
+                            1
+                          ).toFixed(3)}
                         </span>
                       </div>
                     </div>
                   </div>
 
-                  {/* Supporting & Contradicting Evidence */}
-                  {(currentEvent.supporting_artifact_ids?.length || currentEvent.contradicting_artifact_ids?.length) ? (
+                  {(currentEvent.supporting_artifact_ids?.length ||
+                    currentEvent.contradicting_artifact_ids?.length) ? (
                     <div className="p-3.5 rounded-[var(--radius-md)] bg-[var(--color-canvas)]/40 border border-[var(--color-border-default)] space-y-2 text-xs">
                       <p className="text-[11px] font-semibold text-[var(--color-fg-muted)] uppercase tracking-wider">
                         Evidence Links
@@ -1740,7 +2744,9 @@ function RealityRewindContent() {
                         {currentEvent.supporting_artifact_ids?.length && (
                           <div className="flex items-center gap-2">
                             <Check className="h-4 w-4 text-[var(--color-success-fg)] shrink-0" />
-                            <span className="text-[var(--color-success-fg)] font-medium">Supporting:</span>
+                            <span className="text-[var(--color-success-fg)] font-medium">
+                              Supporting:
+                            </span>
                             <span className="font-mono text-[var(--color-fg-default)]/90">
                               {currentEvent.supporting_artifact_ids.join(", ")}
                             </span>
@@ -1749,7 +2755,9 @@ function RealityRewindContent() {
                         {currentEvent.contradicting_artifact_ids?.length && (
                           <div className="flex items-center gap-2">
                             <X className="h-4 w-4 text-[var(--color-danger-fg)] shrink-0" />
-                            <span className="text-[var(--color-danger-fg)] font-medium">Contradicting:</span>
+                            <span className="text-[var(--color-danger-fg)] font-medium">
+                              Contradicting:
+                            </span>
                             <span className="font-mono text-[var(--color-fg-default)]/90">
                               {currentEvent.contradicting_artifact_ids.join(", ")}
                             </span>
@@ -1766,16 +2774,19 @@ function RealityRewindContent() {
               <Clock className="h-8 w-8 mx-auto mb-2 text-[var(--color-fg-muted)]/50" />
               <p className="text-sm font-medium">No event selected</p>
               <p className="text-xs text-[var(--color-fg-muted)]/70 mt-1">
-                Click on an event in the timeline tracks or stream below to inspect its attributes.
+                Click on an event in the timeline tracks or stream below to
+                inspect its attributes.
               </p>
             </div>
           )}
         </InstrumentPanel>
 
         {/* Textual Event List (accessible) */}
-        <InstrumentPanel title="Synchronized Chronological Event Stream" subtitle="Normalized multi-channel event sequence">
+        <InstrumentPanel
+          title="Synchronized Chronological Event Stream"
+          subtitle="Normalized multi-channel event sequence with inter-event & time-to-fault deltas"
+        >
           <div className="space-y-4">
-            {/* Filter and Search Bar */}
             <div className="flex flex-wrap items-center justify-between gap-3">
               <div className="flex-1 min-w-[240px]">
                 <Input
@@ -1783,7 +2794,9 @@ function RealityRewindContent() {
                   placeholder="Search events, messages, sources..."
                   value={searchQuery}
                   onChange={(e) => setSearchQuery(e.target.value)}
-                  leftIcon={<Search className="h-4 w-4 text-[var(--color-fg-muted)]" />}
+                  leftIcon={
+                    <Search className="h-4 w-4 text-[var(--color-fg-muted)]" />
+                  }
                   size="sm"
                   className="w-full font-mono text-xs h-8"
                   aria-label="Search events"
@@ -1806,32 +2819,51 @@ function RealityRewindContent() {
               </div>
             </div>
 
-            {/* Event List Container */}
             <div className="h-[460px] overflow-y-auto overflow-x-hidden rounded-[var(--radius-md)] border border-[var(--color-border-default)] bg-[var(--color-canvas)]/40 scrollbar-thin">
-              {/* Sticky Table Header */}
               <div className="sticky top-0 z-10 flex items-center gap-4 px-4 py-2.5 bg-[var(--color-canvas-inset)]/95 backdrop-blur border-b border-[var(--color-border-default)] text-[11px] font-semibold uppercase tracking-wider text-[var(--color-fg-muted)] font-mono select-none">
                 <span className="w-24 shrink-0">Time</span>
-                <span className="w-36 shrink-0">Lane / Type</span>
+                <span className="w-24 shrink-0">Δt / Fault</span>
+                <span className="w-32 shrink-0">Lane / Type</span>
                 <span className="w-32 shrink-0">Source</span>
-                <span className="w-28 shrink-0">Status</span>
+                <span className="w-24 shrink-0">Status</span>
                 <span className="flex-1 min-w-0">Message</span>
               </div>
 
-              <ul role="list" className="divide-y divide-[var(--color-border-muted)] text-xs font-mono">
+              <ul
+                role="list"
+                className="divide-y divide-[var(--color-border-muted)] text-xs font-mono"
+              >
                 {filteredEvents.length === 0 ? (
-                  <li role="listitem" className="p-12 text-center text-sm text-[var(--color-fg-muted)] font-sans">
+                  <li
+                    role="listitem"
+                    className="p-12 text-center text-sm text-[var(--color-fg-muted)] font-sans"
+                  >
                     No events match current filters.
                   </li>
                 ) : (
                   filteredEvents.map((ev, idx) => {
-                    const evtTime = ev.relative_timestamp_s ?? 0;
-                    const isExecuted = evtTime <= currentTime;
+                    const evtTime = getEventDisplayTime(
+                      ev,
+                      controls.showClockCorrection
+                    );
+                    const prevTime =
+                      idx > 0
+                        ? getEventDisplayTime(
+                            filteredEvents[idx - 1],
+                            controls.showClockCorrection
+                          )
+                        : evtTime;
+                    const deltaPrevMs = (evtTime - prevTime) * 1000;
+                    const faultDeltaS = firstFailureEvent
+                      ? evtTime -
+                        getEventDisplayTime(
+                          firstFailureEvent,
+                          controls.showClockCorrection
+                        )
+                      : null;
+                    const isExecuted = evtTime <= currentTime + 1e-6;
                     const isSelected = currentEvent?.event_id === ev.event_id;
-                    const isDanger =
-                      (ev.message ?? "").toLowerCase().includes("halt") ||
-                      (ev.message ?? "").toLowerCase().includes("emergency stop") ||
-                      (ev.status ?? "").toLowerCase() === "error" ||
-                      (ev.status ?? "").toLowerCase() === "failed";
+                    const isDanger = isEventFailure(ev);
 
                     return (
                       <li
@@ -1839,53 +2871,69 @@ function RealityRewindContent() {
                         role="listitem"
                         onClick={() => {
                           setCurrentTime(parseFloat(evtTime.toFixed(3)));
-                          setSelectedEventId(ev.event_id ?? null);
+                          handleSelectEvent(ev.event_id ?? null);
                         }}
                         className={`flex items-center gap-4 px-4 py-3 transition-colors cursor-pointer select-none ${
                           isSelected
                             ? "bg-[var(--color-accent-muted)] text-[var(--color-fg-default)] font-semibold ring-1 ring-inset ring-[var(--color-accent-fg)]/40"
                             : isExecuted
-                            ? "hover:bg-[var(--color-canvas-subtle)] text-[var(--color-fg-default)]/90"
-                            : "opacity-45 hover:opacity-85 text-[var(--color-fg-muted)]"
+                              ? "hover:bg-[var(--color-canvas-subtle)] text-[var(--color-fg-default)]/90"
+                              : "opacity-45 hover:opacity-85 text-[var(--color-fg-muted)]"
                         } ${isDanger ? "bg-[var(--color-danger-muted)] text-[var(--color-danger-fg)] hover:bg-[var(--color-danger-muted)]" : ""}`}
                       >
-                        {/* Column 1: Time */}
                         <div className="w-24 shrink-0">
                           <span className="text-[var(--color-accent-fg)] font-bold tabular-nums">
                             +{evtTime.toFixed(3)}s
                           </span>
                         </div>
 
-                        {/* Column 2: Lane */}
-                        <div className="w-36 shrink-0">
-                          <span className="inline-flex items-center px-2 py-0.5 rounded text-[11px] font-mono border border-[var(--color-border-default)] bg-[var(--color-canvas-subtle)] text-[var(--color-fg-default)]/80 truncate max-w-[136px]">
+                        <div className="w-24 shrink-0 text-[11px] tabular-nums">
+                          <div className="text-[var(--color-fg-muted)]">
+                            {idx === 0 ? "0.0ms" : `+${deltaPrevMs.toFixed(1)}ms`}
+                          </div>
+                          {faultDeltaS !== null && (
+                            <div
+                              className={
+                                faultDeltaS >= 0
+                                  ? "text-[var(--color-danger-fg)]"
+                                  : "text-[var(--color-fg-subtle)]"
+                              }
+                            >
+                              {faultDeltaS >= 0 ? "+" : ""}
+                              {faultDeltaS.toFixed(2)}s
+                            </div>
+                          )}
+                        </div>
+
+                        <div className="w-32 shrink-0">
+                          <span className="inline-flex items-center px-2 py-0.5 rounded text-[11px] font-mono border border-[var(--color-border-default)] bg-[var(--color-canvas-subtle)] text-[var(--color-fg-default)]/80 truncate max-w-[124px]">
                             {ev.source_type ?? ev.lane ?? "system"}
                           </span>
                         </div>
 
-                        {/* Column 3: Source */}
                         <div className="w-32 shrink-0 truncate">
-                          <span className="text-xs text-[var(--color-fg-muted)] truncate block" title={ev.source ?? "in-memory"}>
+                          <span
+                            className="text-xs text-[var(--color-fg-muted)] truncate block"
+                            title={ev.source ?? "in-memory"}
+                          >
                             {ev.source ?? "in-memory"}
                           </span>
                         </div>
 
-                        {/* Column 4: Status */}
-                        <div className="w-28 shrink-0 flex items-center">
+                        <div className="w-24 shrink-0 flex items-center">
                           <Badge
                             tone={
                               isDanger
                                 ? "danger"
                                 : isExecuted
-                                ? "success"
-                                : "muted"
+                                  ? "success"
+                                  : "muted"
                             }
                           >
                             {isDanger ? "HALT" : isExecuted ? "EXECUTED" : "PENDING"}
                           </Badge>
                         </div>
 
-                        {/* Column 5: Message */}
                         <div className="flex-1 min-w-0 pr-2">
                           <span className="break-words leading-relaxed text-[var(--color-fg-default)]/90 block">
                             {ev.message}
@@ -1900,9 +2948,13 @@ function RealityRewindContent() {
           </div>
         </InstrumentPanel>
 
-        {/* Actions Footer */}
         <div className="pt-4 border-t border-[var(--color-border-default)] flex flex-wrap justify-end gap-3">
-          <Button variant="secondary" onClick={handleExportTimeline} disabled={loading} className="h-9 px-4 text-xs font-semibold">
+          <Button
+            variant="secondary"
+            onClick={handleExportTimeline}
+            disabled={loading}
+            className="h-9 px-4 text-xs font-semibold"
+          >
             {loading ? "Exporting..." : "Export Timeline (JSON)"}
           </Button>
         </div>
@@ -1913,10 +2965,6 @@ function RealityRewindContent() {
 
 export default function RealityRewind() {
   return (
-    // `useSearchParams` opts the tree into client-side rendering, which a
-    // statically prerendered route rejects at build time unless the nearest
-    // boundary is a Suspense. The error boundary stays INSIDE it so a render
-    // failure is still caught rather than surfacing as the fallback.
     <AuthGate redirect="/reality-rewind" loadingLabel="Loading Reality Rewind...">
       <Suspense
         fallback={

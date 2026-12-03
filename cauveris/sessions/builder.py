@@ -1,18 +1,18 @@
 """
-Assemble a ``cauveris-session/v1`` archive from live investigation state.
+Assemble a ``cauveris-session/v1`` or ``cauveris-session/v2`` archive from live
+investigation state.
 
-The builder captures four things at once, because a session is only useful if
-it rehydrates into the same workspace the operator left:
-
+The builder captures:
 1. the **evidence bundle** (every file under the incident's bundle directory),
 2. the **pipeline history** (the stage records and the whole event log),
 3. the **incident report**, if one was produced,
-4. the **repair packages** already built for this incident.
+4. the **repair packages** already built for this incident,
+5. the **engineering workbench project state** (lab notebook, timeline/evidence
+   bookmarks, layout preset, simulation parameters, selected hypothesis/patch,
+   and named checkpoints) whenever present in ``ProjectStore``.
 
 What is *not* in the bundle is recorded in the manifest as missing.  The
-builder never synthesizes a report, an event, or a stage that did not exist —
-a session that captures an unfinished investigation is a session that comes
-back unfinished, and says so.
+builder never synthesizes a report, an event, or a stage that did not exist.
 """
 
 from __future__ import annotations
@@ -37,6 +37,9 @@ from cauveris.sessions.models import (
     SESSION_EVENTS_PATH,
     SESSION_MANIFEST_PATH,
     SESSION_PACKAGES_DIR,
+    SESSION_PROJECT_CHECKPOINTS_PATH,
+    SESSION_PROJECT_NOTEBOOK_PATH,
+    SESSION_PROJECT_STATE_PATH,
     SESSION_REPORT_PATH,
     SESSION_STAGES_PATH,
     SessionBuildOutcome,
@@ -48,8 +51,6 @@ from cauveris.sessions.models import (
 logger = logging.getLogger(__name__)
 
 
-#: Files that live inside an evidence bundle but are never part of a session's
-#: evidence — they describe the *store*, not the investigation.
 _BUNDLE_EXCLUDED_NAMES = frozenset(
     {
         ".cauveris-owner.json",
@@ -57,7 +58,6 @@ _BUNDLE_EXCLUDED_NAMES = frozenset(
     }
 )
 
-#: Guard against a runaway bundle being archived into one enormous zip.
 _MAX_EVIDENCE_BYTES = 512 * 1024 * 1024
 
 
@@ -70,9 +70,9 @@ class SessionBuilder:
     """
     Builds session archives from the live state of an incident.
 
-    The builder is deliberately free of HTTP concerns: it takes an incident id
-    and produces bytes plus a manifest.  ``cauveris/sessions/api_router.py``
-    owns the request/response shape and the ownership checks.
+    Free of HTTP concerns: takes an incident id and produces bytes plus a
+    manifest.  ``cauveris/sessions/api_router.py`` owns the HTTP surface and
+    ownership checks.
     """
 
     def __init__(self, settings=None):
@@ -81,7 +81,6 @@ class SessionBuilder:
     # ------------------------------------------------------------- internals
 
     def _bundle_dir(self, incident_id: str, incident: Any) -> Optional[Path]:
-        """The directory holding the incident's evidence files."""
         bundle_path = getattr(incident, "bundle_path", None)
         if bundle_path:
             candidate = Path(bundle_path)
@@ -97,7 +96,6 @@ class SessionBuilder:
     def _collect_evidence(
         self, bundle_dir: Optional[Path]
     ) -> Tuple[List[Tuple[str, bytes]], int]:
-        """Read every evidence file into memory as ``(archive_path, bytes)``."""
         artifacts: List[Tuple[str, bytes]] = []
         total = 0
         if bundle_dir is None:
@@ -109,9 +107,6 @@ class SessionBuilder:
             if file_path.name in _BUNDLE_EXCLUDED_NAMES:
                 continue
             if file_path.name in ("manifest.yaml", "manifest.yml", "manifest.json"):
-                # The bundle's own manifest is superseded by the session
-                # manifest; carrying both would invite confusion about which
-                # one is authoritative.
                 continue
             try:
                 data = file_path.read_bytes()
@@ -130,7 +125,6 @@ class SessionBuilder:
         return artifacts, total
 
     def _report_bytes(self, incident_id: str) -> Optional[bytes]:
-        """The incident report, if one was written to disk."""
         report_file = Path(self.settings.report_store_path) / incident_id / "incident_report.json"
         if not report_file.exists():
             return None
@@ -141,7 +135,6 @@ class SessionBuilder:
             return None
 
     def _repair_package_files(self, incident_id: str) -> List[Tuple[str, bytes]]:
-        """The repair packages already built for this incident."""
         archives_dir = Path(self.settings.report_store_path) / "packaging" / "archives"
         if not archives_dir.exists():
             return []
@@ -158,7 +151,6 @@ class SessionBuilder:
         return packages
 
     def _pipeline_state(self, incident_id: str) -> Tuple[str, Optional[str]]:
-        """The pipeline state and active stage the session was captured in."""
         try:
             from cauveris.api.main import pipeline_progress, pipeline_tasks
 
@@ -177,6 +169,83 @@ class SessionBuilder:
             logger.warning(f"Could not resolve pipeline state for {incident_id}: {exc}")
             return "IDLE", None
 
+    def _collect_project_state(
+        self, incident_id: str
+    ) -> Tuple[List[Tuple[str, bytes]], int, bool]:
+        """Collect persisted engineering workbench state (notebook, bookmarks, checkpoints)."""
+        extra: List[Tuple[str, bytes]] = []
+        checkpoint_count = 0
+        notebook_present = False
+        try:
+            from cauveris.projects.store import get_project_store
+
+            pstore = get_project_store()
+            proj = pstore.get_project(incident_id)
+            if proj is None:
+                return extra, 0, False
+
+            checkpoints = pstore.list_checkpoints(incident_id)
+            checkpoint_count = len(checkpoints)
+            has_notebook = bool(proj.notebook_md.strip())
+            notebook_present = has_notebook
+
+            has_state = any(
+                [
+                    proj.bookmarks,
+                    proj.layout,
+                    proj.sim_params,
+                    proj.selected_hyp_id,
+                    proj.selected_patch_id,
+                    proj.pinned,
+                    proj.archived,
+                ]
+            )
+            if has_state or has_notebook or checkpoint_count > 0:
+                state_payload = {
+                    "incident_id": incident_id,
+                    "revision": proj.revision,
+                    "bookmarks": list(proj.bookmarks),
+                    "layout": dict(proj.layout),
+                    "sim_params": dict(proj.sim_params),
+                    "selected_hyp_id": proj.selected_hyp_id,
+                    "selected_patch_id": proj.selected_patch_id,
+                    "pinned": bool(proj.pinned),
+                    "archived": bool(proj.archived),
+                }
+                extra.append(
+                    (
+                        SESSION_PROJECT_STATE_PATH,
+                        json.dumps(state_payload, indent=2, default=str).encode("utf-8"),
+                    )
+                )
+
+            if has_notebook:
+                extra.append(
+                    (
+                        SESSION_PROJECT_NOTEBOOK_PATH,
+                        proj.notebook_md.encode("utf-8"),
+                    )
+                )
+
+            if checkpoints:
+                extra.append(
+                    (
+                        SESSION_PROJECT_CHECKPOINTS_PATH,
+                        json.dumps(
+                            {
+                                "incident_id": incident_id,
+                                "checkpoints": [cp.to_dict() for cp in checkpoints],
+                            },
+                            indent=2,
+                            default=str,
+                        ).encode("utf-8"),
+                    )
+                )
+        except Exception as exc:
+            logger.warning(f"Could not export project workbench state for {incident_id}: {exc}")
+
+        return extra, checkpoint_count, notebook_present
+
     # ------------------------------------------------------------------ build
 
     def build(
@@ -187,20 +256,15 @@ class SessionBuilder:
         user_id: str = "",
         org_id: str = "",
         session_id: Optional[str] = None,
+        format_version: int = 1,
     ) -> SessionBuildOutcome:
         """
         Build the session archive for an incident.
 
-        Args:
-            incident_id: The incident being captured.
-            incident: The live :class:`~cauveris.schemas.incident.Incident`.
-            user_id: The operator building the session.
-            org_id: The operator's organisation.
-            session_id: An explicit session id; a fresh one is minted otherwise.
-
-        Returns:
-            A :class:`SessionBuildOutcome` carrying the archive bytes, the
-            manifest and an honest list of what the archive does *not* contain.
+        ``format_version`` defaults to ``1`` (``cauveris-session/v1``) for full
+        backward compatibility, while ``format_version=2`` emits an explicit
+        ``cauveris-session/v2`` manifest. Both formats carry engineering
+        workbench artifacts (notebook, bookmarks, checkpoints) when present.
         """
         session_id = session_id or random_session_id()
         missing: List[str] = []
@@ -262,6 +326,12 @@ class SessionBuilder:
         if not package_artifacts:
             missing.append("repair_packages")
 
+        # --- engineering workbench project state -------------------------
+        project_artifacts, checkpoint_count, notebook_present = self._collect_project_state(
+            incident_id
+        )
+        artifacts.extend(project_artifacts)
+
         # --- manifest ------------------------------------------------------
         pipeline_state, active_stage_id = self._pipeline_state(incident_id)
         metadata = getattr(incident, "metadata_snapshot", None)
@@ -287,6 +357,9 @@ class SessionBuilder:
             evidence_file_count=len(evidence_artifacts),
             stage_count=len(stages),
             event_count=len(events),
+            checkpoint_count=checkpoint_count,
+            notebook_present=notebook_present,
+            format_version=2 if format_version == 2 else 1,
             session_id=session_id,
         )
 
@@ -302,6 +375,7 @@ class SessionBuilder:
             built_by_user_id=user_id,
             built_by_org_id=org_id,
             source_incident_id=incident_id,
+            version=2 if format_version == 2 else 1,
         )
         return SessionBuildOutcome(
             record=record,
@@ -315,14 +389,6 @@ class SessionBuilder:
 
     @staticmethod
     def _write_archive(manifest: SessionManifest, artifacts: List[Tuple[str, bytes]]) -> bytes:
-        """
-        Assemble the zip.
-
-        The manifest is written last and is *not* checksummed inside itself
-        (a self-referential checksum could never verify); every other member
-        appears both in the manifest's ``files`` table and in
-        ``checksums.sha256``.
-        """
         buffer = io.BytesIO()
         with zipfile.ZipFile(buffer, "w", compression=zipfile.ZIP_DEFLATED) as zf:
             for path, data in artifacts:

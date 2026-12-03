@@ -2,24 +2,28 @@
 Versioned manifest schema and builder for session packages.
 
 The manifest is the single source of truth inside a ``cauveris-session/v1``
-archive.  It declares the format, the incident metadata, the pipeline state
-the session was captured in, and a SHA-256 checksum for every file the
-archive carries.  A companion ``checksums.sha256`` holds the same digests in
-the conventional ``sha256  path`` form so the archive can be verified with
-standard tools.
+or ``cauveris-session/v2`` archive.  It declares the format, the incident
+metadata, the pipeline state the session was captured in, and a SHA-256
+checksum for every file the archive carries.  A companion ``checksums.sha256``
+holds the same digests in the conventional ``sha256  path`` form so the
+archive can be verified with standard tools.
 """
 
 from __future__ import annotations
 
 import hashlib
-from typing import Any, Dict, Iterable, List, Optional, Tuple
+from typing import Any, Dict, Iterable, List, Optional, Sequence, Tuple
 
 import yaml
 
 from cauveris.sessions.models import (
     SESSION_CHECKSUMS_PATH,
     SESSION_MANIFEST_FORMAT,
+    SESSION_MANIFEST_FORMAT_V2,
     SESSION_MANIFEST_PATH,
+    SESSION_SCHEMA_VERSION,
+    SESSION_SCHEMA_VERSION_V2,
+    SUPPORTED_SESSION_FORMATS,
     SessionManifest,
     SessionManifestEntry,
 )
@@ -38,6 +42,12 @@ def _infer_file_metadata(path: str) -> Tuple[str, str, bool]:
         return "pipeline", "Append-only pipeline event log for the session", True
     if "incident_report" in p:
         return "report", "Investigation report captured with the session", True
+    if p.startswith("session/project/"):
+        if p.endswith("notebook.md"):
+            return "notebook", "Engineering lab notebook captured with the session", False
+        if p.endswith("checkpoints.json"):
+            return "checkpoints", "Named project checkpoints captured with the session", False
+        return "project", "Engineering workbench project state (bookmarks, layout, selections)", False
     if p.startswith("session/packages/"):
         return "package", "Repair package already built for this incident", False
     if p.startswith("artifacts/"):
@@ -78,41 +88,13 @@ def build_session_manifest(
     evidence_file_count: int = 0,
     stage_count: int = 0,
     event_count: int = 0,
+    checkpoint_count: int = 0,
+    notebook_present: bool = False,
+    format_version: int = 1,
     session_id: str = "",
     generated_at: Optional[str] = None,
 ) -> SessionManifest:
-    """
-    Build a manifest from the artifacts that will go into the archive.
-
-    Args:
-        incident_id: The incident being captured.
-        artifacts: ``(relative_path, raw_bytes)`` pairs for every file in the
-            archive.  The manifest path itself must *not* be included — the
-            manifest is written afterwards, and a self-referential checksum
-            could never verify.
-        title: Incident title.
-        description: Incident description.
-        system_name: The implicated robotic system.
-        severity: Operator-declared triage severity.
-        category: Operator-declared subsystem category.
-        environment: Operator-declared deployment environment.
-        tags: Operator-declared labels.
-        intake_method: How the incident entered the system.
-        approximate_time: Approximate time of the incident.
-        is_demonstration: Whether the incident is sample benchmark data.
-        pipeline_state: The pipeline state the session was captured in.
-        active_stage_id: The stage that was active when the session was captured.
-        report_present: Whether a report was captured.
-        repair_package_count: How many repair packages were captured.
-        evidence_file_count: How many evidence artifacts were captured.
-        stage_count: How many stage records were captured.
-        event_count: How many events were captured.
-        session_id: The session identifier.
-        generated_at: ISO timestamp; defaults to now.
-
-    Returns:
-        A :class:`SessionManifest` with its per-file entries and checksum lines.
-    """
+    """Build a manifest from the artifacts that will go into the archive."""
     entries: List[SessionManifestEntry] = []
     checksum_lines: List[str] = []
 
@@ -132,10 +114,15 @@ def build_session_manifest(
         if not rel.startswith("checksums."):
             checksum_lines.append(f"{digest}  {rel}")
 
+    fmt = SESSION_MANIFEST_FORMAT_V2 if format_version == 2 else SESSION_MANIFEST_FORMAT
+    schema_ver = SESSION_SCHEMA_VERSION_V2 if format_version == 2 else SESSION_SCHEMA_VERSION
+
     manifest = SessionManifest(
         incident_id=incident_id,
         title=title or "",
         session_id=session_id or "",
+        schema_version=schema_ver,
+        format=fmt,
         description=description or "",
         system_name=system_name,
         severity=severity,
@@ -152,6 +139,8 @@ def build_session_manifest(
         evidence_file_count=evidence_file_count,
         stage_count=stage_count,
         event_count=event_count,
+        checkpoint_count=checkpoint_count,
+        notebook_present=notebook_present,
         files=entries,
         checksum_lines=checksum_lines,
     )
@@ -169,14 +158,15 @@ def manifest_to_yaml(manifest: SessionManifest) -> bytes:
 
 
 def parse_manifest(
-    data: bytes, expected: str = SESSION_MANIFEST_FORMAT
+    data: bytes,
+    expected: Optional[str] = None,
+    allowed: Sequence[str] = SUPPORTED_SESSION_FORMATS,
 ) -> SessionManifest:
     """
     Parse the bytes of a ``session/manifest.yaml`` into a manifest.
 
-    The declared format is validated here: an archive whose manifest says it
-    is something else is not a session package, and the caller must never
-    have to wonder whether it parsed "successfully" into the wrong thing.
+    Validates that the declared format matches ``expected`` (if explicitly
+    supplied) or belongs to ``allowed`` (defaulting to v1 and v2).
     """
     from cauveris.sessions.models import SessionFormatError
 
@@ -188,9 +178,10 @@ def parse_manifest(
         raise SessionFormatError("Session manifest is not a mapping")
 
     declared = str(parsed.get("format") or "")
-    if declared != expected:
+    valid_formats = (expected,) if expected is not None else tuple(allowed)
+    if declared not in valid_formats:
         raise SessionFormatError(
-            f"Archive declares format {declared!r}; expected {expected!r}"
+            f"Archive declares format {declared!r}; expected one of {list(valid_formats)!r}"
         )
     return SessionManifest.from_dict(parsed)
 
@@ -203,13 +194,7 @@ def checksum_blob(lines: List[str]) -> bytes:
 
 
 def parse_checksums(data: bytes) -> Dict[str, str]:
-    """
-    Parse a ``checksums.sha256`` body into ``{path: sha256}``.
-
-    Malformed lines are skipped rather than raising: the manifest's own
-    ``files`` table is the authoritative checksum list, and this file exists so
-    the archive can be verified with ordinary shell tooling.
-    """
+    """Parse a ``checksums.sha256`` body into ``{path: sha256}``."""
     result: Dict[str, str] = {}
     try:
         text = data.decode("utf-8")
@@ -223,7 +208,6 @@ def parse_checksums(data: bytes) -> Dict[str, str]:
         if len(parts) != 2:
             continue
         digest, path = parts[0].strip(), parts[1].strip()
-        # Strip the binary-mode marker some tools add.
         if path.startswith("*"):
             path = path[1:]
         if len(digest) != 64:
@@ -232,6 +216,11 @@ def parse_checksums(data: bytes) -> Dict[str, str]:
     return result
 
 
-def manifest_declares_format(data: Dict[str, Any], expected: str = SESSION_MANIFEST_FORMAT) -> bool:
-    """Whether the manifest body declares the expected archive format."""
-    return str(data.get("format") or "") == expected
+def manifest_declares_format(
+    data: Dict[str, Any], expected: Optional[str] = None
+) -> bool:
+    """Whether the manifest body declares a supported archive format."""
+    declared = str(data.get("format") or "")
+    if expected is not None:
+        return declared == expected
+    return declared in SUPPORTED_SESSION_FORMATS

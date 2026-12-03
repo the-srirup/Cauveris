@@ -230,6 +230,11 @@ async def get_holographic_reconstruction(
             anomalies = detector.detect(result.reconstruction)
 
         # Generate visualization data
+        from cauveris.holographic.gpu_kernels import is_gpu_available
+
+        gpu_avail = bool(is_gpu_available())
+        actual_backend = "cuda" if (bool(config.use_gpu) and gpu_avail) else "cpu_numpy"
+
         viz_data = generate_visualization_data(
             topology=topology,
             reconstruction=result.reconstruction,
@@ -242,6 +247,9 @@ async def get_holographic_reconstruction(
                 bundle, timeline=timeline, reconstruction=result.reconstruction
             ),
         )
+        viz_data.metadata["compute_backend_requested"] = "cuda" if config.use_gpu else "cpu_numpy"
+        viz_data.metadata["compute_backend_used"] = actual_backend
+        viz_data.metadata["gpu_available"] = gpu_avail
 
         viz_dict = _convert_numpy_types(viz_data.__dict__)
         return VisualizationResponse(**viz_dict)
@@ -295,29 +303,45 @@ async def get_holographic_timeline(
             timeline,
             key=lambda e: e.get("timestamp_ns", 0) if isinstance(e, dict) else 0,
         )
+        base_ts_ns = (
+            int(ordered[0].get("timestamp_ns", 0))
+            if ordered and isinstance(ordered[0], dict)
+            else 0
+        )
+        end_ts_ns = (
+            int(ordered[-1].get("timestamp_ns", base_ts_ns))
+            if ordered and isinstance(ordered[-1], dict)
+            else base_ts_ns
+        )
         slice_count = max(1, min(frames, len(ordered)))
         groups = _balanced_slices(ordered, slice_count)
 
         frame_payloads: List[Dict[str, Any]] = []
         for index, group in enumerate(groups):
-            frame_payloads.append(
-                _reconstruct_slice(
-                    incident_id=incident_id,
-                    topology=topology,
-                    events=group,
-                    temporal_analysis=temporal_analysis or {},
-                    index=index,
-                    use_gpu=use_gpu,
-                    calibration=calibration,
-                    aliases=aliases,
-                )
+            slice_payload = _reconstruct_slice(
+                incident_id=incident_id,
+                topology=topology,
+                events=group,
+                temporal_analysis=temporal_analysis or {},
+                index=index,
+                use_gpu=use_gpu,
+                calibration=calibration,
+                aliases=aliases,
             )
+            win = slice_payload.get("window_ns", [base_ts_ns, base_ts_ns])
+            rel_start_s = max(0.0, (int(win[0]) - base_ts_ns) / 1_000_000_000.0)
+            rel_end_s = max(rel_start_s, (int(win[1]) - base_ts_ns) / 1_000_000_000.0)
+            slice_payload["relative_time_s"] = round(rel_start_s, 4)
+            slice_payload["window_relative_s"] = [round(rel_start_s, 4), round(rel_end_s, 4)]
+            frame_payloads.append(slice_payload)
 
         return {
             "incident_id": incident_id,
             "frames": frame_payloads,
             "frame_count": len(frame_payloads),
             "event_count": len(ordered),
+            "base_timestamp_ns": base_ts_ns,
+            "duration_s": round(max(0.0, (end_ts_ns - base_ts_ns) / 1_000_000_000.0), 4),
             "slices_requested": slice_count,
             "provenance": provenance,
         }
@@ -993,11 +1017,16 @@ def _parse_jsonl_logs(file_path: Path) -> List[Dict[str, Any]]:
                         # Try ISO format
                         timestamp_ns = _parse_iso_timestamp(ts_raw)
                     elif isinstance(ts_raw, (int, float)):
-                        # Unix timestamp (seconds or milliseconds)
-                        if ts_raw < 1e12:
+                        # Scale by magnitude: s (<1e11), ms (<1e14), us (<1e17), ns (>=1e17)
+                        abs_ts = abs(float(ts_raw))
+                        if abs_ts < 1e11:
                             timestamp_ns = int(ts_raw * 1_000_000_000)
+                        elif abs_ts < 1e14:
+                            timestamp_ns = int(ts_raw * 1_000_000)
+                        elif abs_ts < 1e17:
+                            timestamp_ns = int(ts_raw * 1_000)
                         else:
-                            timestamp_ns = int(ts_raw * 1_000_000) if ts_raw > 1e15 else int(ts_raw)
+                            timestamp_ns = int(ts_raw)
                     else:
                         timestamp_ns = 0
 
@@ -1637,6 +1666,10 @@ async def _generate_synthetic_visualization_with_config(
         timestamp_ns=result.reconstruction.reconstruction_timestamp_ns,
         provenance=provenance,
     )
+    gpu_avail = bool(is_gpu_available())
+    viz_data.metadata["compute_backend_requested"] = "cuda" if config.use_gpu else "cpu_numpy"
+    viz_data.metadata["compute_backend_used"] = "cuda" if (bool(config.use_gpu) and gpu_avail) else "cpu_numpy"
+    viz_data.metadata["gpu_available"] = gpu_avail
 
     from cauveris.api.holographic import VisualizationResponse
 

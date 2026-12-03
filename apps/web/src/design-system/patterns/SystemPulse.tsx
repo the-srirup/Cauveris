@@ -138,7 +138,7 @@ export function SystemPulse({
       {...props}
     >
       {/* Backend API */}
-      <div className={`p-2.5 rounded-[var(--radius-md,6px)] flex items-center justify-between ${getTone(status.backend)}`}>
+      <div className={`p-2.5 rounded-[var(--radius-md,6px)] shadow-[var(--elevation-tile)] flex items-center justify-between ${getTone(status.backend)}`}>
         <div className="flex items-center gap-2">
           <Server className="w-4 h-4 shrink-0" />
           <span className="font-semibold text-xs">API</span>
@@ -149,7 +149,7 @@ export function SystemPulse({
       </div>
 
       {/* Storage & Artifacts */}
-      <div className={`p-2.5 rounded-[var(--radius-md,6px)] flex items-center justify-between ${getTone(status.storage)}`}>
+      <div className={`p-2.5 rounded-[var(--radius-md,6px)] shadow-[var(--elevation-tile)] flex items-center justify-between ${getTone(status.storage)}`}>
         <div className="flex items-center gap-2">
           <HardDrive className="w-4 h-4 shrink-0" />
           <span className="font-semibold text-xs">STORAGE</span>
@@ -159,7 +159,7 @@ export function SystemPulse({
 
       {/* Model Gateway */}
       <div
-        className={`p-2.5 rounded-[var(--radius-md,6px)] flex items-center justify-between cursor-help ${getTone(status.nebiusProvider)}`}
+        className={`p-2.5 rounded-[var(--radius-md,6px)] shadow-[var(--elevation-tile)] flex items-center justify-between cursor-help ${getTone(status.nebiusProvider)}`}
         title={modelTooltip}
       >
         <div className="flex items-center gap-2">

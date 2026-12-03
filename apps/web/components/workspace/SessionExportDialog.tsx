@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useState } from "react";
 import {
   AlertCircle,
-  CheckCircle2,
+  CheckCircle,
   Download,
   FileArchive,
   FileText,
@@ -13,15 +13,15 @@ import {
 } from "lucide-react";
 import { api } from "@/lib/api";
 import { exportAndDownloadSession } from "@/lib/sessionDownload";
+import { useProjectStore } from "@/lib/stores/useProjectStore";
 import { Button, Dialog } from "@/components/ui";
 
 /**
- * Export the whole investigation as a `cauveris-session/v1` archive.
+ * Export the whole investigation as a portable `cauveris-session/v2` archive.
  *
- * The dialog is intentionally explicit about what the archive holds, and the
- * server's account of what was *not* included is shown next to it.  A session
- * built before the report was written says so; it never implies the
- * investigation came back clean.
+ * Explicitly commits any unsaved dirty project edits before building so the
+ * exported archive matches what the operator sees on screen, and transparently
+ * lists any sections the server reports as missing.
  */
 export function SessionExportDialog({
   open,
@@ -32,6 +32,9 @@ export function SessionExportDialog({
   onClose: () => void;
   incidentId: string | null;
 }) {
+  const isDirty = useProjectStore((s) => s.isDirty);
+  const saveProject = useProjectStore((s) => s.saveProject);
+
   const [isExporting, setIsExporting] = useState(false);
   const [isLoadingHistory, setIsLoadingHistory] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -56,8 +59,6 @@ export function SessionExportDialog({
       setExportCount(sessions.length);
       setLastExportSize(sessions.length > 0 ? sessions[0].size : null);
     } catch {
-      // The export history is a convenience; failing to read it must not
-      // block the operator from exporting.
       setExportCount(null);
       setLastExportSize(null);
     } finally {
@@ -79,7 +80,10 @@ export function SessionExportDialog({
     setIsExporting(true);
     setError(null);
     try {
-      const { built, filename } = await exportAndDownloadSession(incidentId);
+      if (isDirty) {
+        await saveProject();
+      }
+      const { built, filename } = await exportAndDownloadSession(incidentId, 2);
 
       setResult({
         session_id: built.session_id,
@@ -100,14 +104,14 @@ export function SessionExportDialog({
     } finally {
       setIsExporting(false);
     }
-  }, [incidentId, loadHistory]);
+  }, [incidentId, isDirty, saveProject, loadHistory]);
 
   return (
     <Dialog
       open={open}
       onClose={onClose}
-      title="Export session package"
-      description="Save the investigation as one archive you can reload later."
+      title="Export project archive (.zip)"
+      description="Bundle this investigation into a portable cauveris-session/v2 archive with SHA-256 verification."
       size="lg"
       footer={
         <>
@@ -123,7 +127,7 @@ export function SessionExportDialog({
             loadingText="Building..."
             leadingIcon={isExporting ? undefined : <Download className="h-3.5 w-3.5" />}
           >
-            Export session
+            Export .zip archive
           </Button>
         </>
       }
@@ -143,16 +147,16 @@ export function SessionExportDialog({
                 <strong className="font-medium text-[var(--color-fg-default)]">
                   The complete evidence bundle
                 </strong>{" "}
-                — every file, byte for byte.
+                — every file, byte for byte, with SHA-256 digests.
               </span>
             </li>
             <li className="flex items-start gap-2">
               <History className="mt-0.5 h-3.5 w-3.5 flex-shrink-0 text-[var(--color-fg-subtle)]" />
               <span>
                 <strong className="font-medium text-[var(--color-fg-default)]">
-                  The pipeline stage history
+                  Pipeline history, checkpoints &amp; lab notebook
                 </strong>{" "}
-                — status, timings, warnings and errors for every stage.
+                — stage progression, named restore points, bookmarks, and notes.
               </span>
             </li>
             <li className="flex items-start gap-2">
@@ -161,7 +165,7 @@ export function SessionExportDialog({
                 <strong className="font-medium text-[var(--color-fg-default)]">
                   The incident report
                 </strong>{" "}
-                — when one has been written.
+                — when one has been generated.
               </span>
             </li>
             <li className="flex items-start gap-2">
@@ -170,7 +174,7 @@ export function SessionExportDialog({
                 <strong className="font-medium text-[var(--color-fg-default)]">
                   The repair packages
                 </strong>{" "}
-                — any that were already built for this incident.
+                — any already built for this project.
               </span>
             </li>
           </ul>
@@ -198,13 +202,13 @@ export function SessionExportDialog({
             role="status"
           >
             <div className="flex items-start gap-2.5">
-              <CheckCircle2 className="mt-0.5 h-4 w-4 flex-shrink-0 text-[var(--color-success-fg)]" />
+              <CheckCircle className="mt-0.5 h-4 w-4 flex-shrink-0 text-[var(--color-success-fg)]" />
               <div className="min-w-0 flex-1">
                 <h3
                   id="session-export-result-heading"
                   className="text-sm font-semibold text-[var(--color-fg-default)]"
                 >
-                  Session exported
+                  Archive exported
                 </h3>
                 <p className="mt-1 break-all font-mono text-[11px] text-[var(--color-fg-subtle)]">
                   {result.filename}
@@ -237,7 +241,7 @@ export function SessionExportDialog({
                       <li key={item} className="flex items-start gap-1.5">
                         <AlertCircle className="mt-0.5 h-3 w-3 flex-shrink-0" />
                         <span>
-                          {MISSING_LABELS[item] ?? item} not included — this incident does not have
+                          {MISSING_LABELS[item] ?? item} not included — this project does not have
                           one yet.
                         </span>
                       </li>
@@ -267,7 +271,7 @@ export function SessionExportDialog({
           >
             <AlertCircle className="mt-0.5 h-3.5 w-3.5 flex-shrink-0" />
             <div className="break-words">
-              <p className="font-medium">The session package was not exported.</p>
+              <p className="font-medium">The archive was not exported.</p>
               <p className="mt-0.5 text-[var(--color-fg-muted)]">{error}</p>
             </div>
           </div>
@@ -277,7 +281,6 @@ export function SessionExportDialog({
   );
 }
 
-/** Human labels for the parts the server reports were not in the archive. */
 const MISSING_LABELS: Record<string, string> = {
   evidence: "Evidence bundle",
   report: "Report",
@@ -285,7 +288,6 @@ const MISSING_LABELS: Record<string, string> = {
   repair_packages: "Repair packages",
 };
 
-/** Human-readable size. */
 function formatBytes(bytes: number): string {
   if (!Number.isFinite(bytes) || bytes <= 0) return "0 B";
   const units = ["B", "KB", "MB", "GB"];

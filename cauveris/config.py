@@ -477,6 +477,12 @@ class Settings:
             os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "data", "pipeline_stages.db"),
         )
     )
+    projects_db_path: str = field(
+        default_factory=lambda: os.getenv(
+            "CAUVERIS_PROJECTS_DB_PATH",
+            os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "data", "cauveris_projects.db"),
+        )
+    )
     auth_backend: str = field(default_factory=lambda: os.getenv("CAUVERIS_AUTH_BACKEND", "sqlite"))
     auth_redis_url: str = field(
         default_factory=lambda: os.getenv("CAUVERIS_AUTH_REDIS_URL", "redis://localhost:6379")

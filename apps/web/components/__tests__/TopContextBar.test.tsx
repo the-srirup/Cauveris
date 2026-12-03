@@ -1,6 +1,6 @@
-import { render, screen, fireEvent } from "@testing-library/react";
+import { render, screen, fireEvent, waitFor, act } from "@testing-library/react";
 import * as React from "react";
-import { vi, describe, it, expect } from "vitest";
+import { vi, describe, it, expect, beforeEach } from "vitest";
 
 // Mock lucide-react icons
 vi.mock('lucide-react', () => ({
@@ -11,6 +11,7 @@ vi.mock('lucide-react', () => ({
   Wrench: (props: any) => <svg data-testid="icon-wrench" {...props} />,
   Eye: (props: any) => <svg data-testid="icon-eye" {...props} />,
   FileText: (props: any) => <svg data-testid="icon-file-text" {...props} />,
+  FileArchive: (props: any) => <svg data-testid="icon-file-archive" {...props} />,
   RotateCcw: (props: any) => <svg data-testid="icon-rotate-ccw" {...props} />,
   Download: (props: any) => <svg data-testid="icon-download" {...props} />,
   AlertTriangle: (props: any) => <svg data-testid="icon-alert-triangle" {...props} />,
@@ -52,8 +53,11 @@ vi.mock('lucide-react', () => ({
   Moon: (props: any) => <svg data-testid="icon-moon" {...props} />,
 }));
 
-// Mock all dependencies before importing the component
-const { mockSetCommandPalette } = vi.hoisted(() => ({ mockSetCommandPalette: vi.fn() }));
+const { mockSetCommandPalette, mockRouterPush, mockSetWorkspacePrompt } = vi.hoisted(() => ({
+  mockSetCommandPalette: vi.fn(),
+  mockRouterPush: vi.fn(),
+  mockSetWorkspacePrompt: vi.fn(),
+}));
 
 vi.mock("@/lib/useShell", () => ({
   useShell: () => ({
@@ -74,6 +78,7 @@ vi.mock("@/lib/useShell", () => ({
     addActivity: vi.fn(),
     setNavDrawer: vi.fn(),
     setCommandPalette: mockSetCommandPalette,
+    setWorkspacePrompt: mockSetWorkspacePrompt,
   }),
   ShellProvider: ({ children }: { children: React.ReactNode }) => <>{children}</>,
 }));
@@ -81,6 +86,7 @@ vi.mock("@/lib/useShell", () => ({
 vi.mock("@/lib/useIncident", () => ({
   useActiveIncident: () => ({
     incident: { id: "CAU-0001", title: "Test Incident" },
+    incidentId: "CAU-0001",
     judgeMode: false,
     engineerMode: false,
     loadIncident: vi.fn(),
@@ -89,7 +95,7 @@ vi.mock("@/lib/useIncident", () => ({
 
 vi.mock("next/navigation", () => ({
   useRouter: () => ({
-    push: vi.fn(),
+    push: mockRouterPush,
   }),
 }));
 
@@ -103,11 +109,60 @@ vi.mock("@/lib/api", () => ({
   },
 }));
 
-// Import after mocks
+vi.mock("@/lib/projectApi", () => ({
+  projectApi: {
+    getProjectDetail: vi.fn().mockResolvedValue({
+      id: "CAU-0001",
+      title: "Test Incident",
+      description: "",
+      revision: 1,
+      tags: [],
+      notebook_md: "",
+      bookmarks: [],
+      layout: {},
+      sim_params: {},
+      pinned: false,
+      archived: false,
+      checkpoint_count: 0,
+    }),
+    patchProject: vi.fn().mockResolvedValue({
+      status: "SAVED",
+      incident_id: "CAU-0001",
+      revision: 2,
+      updated_at: "2026-12-02T12:00:00Z",
+      project: {
+        incident_id: "CAU-0001",
+        title: "Test Incident",
+        description: "",
+        revision: 2,
+        tags: [],
+        notebook_md: "Saved notes",
+        bookmarks: [],
+        layout: {},
+        sim_params: {},
+        pinned: false,
+        archived: false,
+        checkpoint_count: 0,
+        created_at: "2026-12-02T11:00:00Z",
+        updated_at: "2026-12-02T12:00:00Z",
+      },
+    }),
+  },
+}));
+
 import { TopContextBar } from "@/components/TopContextBar";
 import { ShellProvider } from "@/lib/useShell";
+import { useProjectStore } from "@/lib/stores/useProjectStore";
+import { useWorkbenchStore } from "@/lib/stores/useWorkbenchStore";
+import { projectApi } from "@/lib/projectApi";
 
 describe("TopContextBar", () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    useProjectStore.getState().clearProject();
+    useWorkbenchStore.getState().setExportDialogOpen(false);
+  });
+
   it("renders incident ID and title", () => {
     render(
       <ShellProvider>
@@ -142,7 +197,6 @@ describe("TopContextBar", () => {
         <TopContextBar />
       </ShellProvider>
     );
-    // Progress ring is an SVG, check for aria-valuenow
     const progress = screen.getByRole("progressbar");
     expect(progress).toHaveAttribute("aria-valuenow", "75");
   });
@@ -166,7 +220,7 @@ describe("TopContextBar", () => {
     expect(screen.getByText("online")).toBeInTheDocument();
   });
 
-  it("renders global action buttons", () => {
+  it("renders global action buttons with decoupled Save and Export", () => {
     render(
       <ShellProvider>
         <TopContextBar />
@@ -176,11 +230,11 @@ describe("TopContextBar", () => {
     expect(screen.getByLabelText("Back to workspace")).toBeInTheDocument();
     expect(screen.getByLabelText("Stop investigation pipeline")).toBeInTheDocument();
     expect(screen.getByLabelText("Toggle forensic console")).toBeInTheDocument();
-    expect(screen.getByLabelText("Save session package")).toBeInTheDocument();
+    expect(screen.getByLabelText("Save project")).toBeInTheDocument();
+    expect(screen.getByLabelText("Export session archive")).toBeInTheDocument();
   });
 
   it("opens the command palette when the search bar is clicked", () => {
-    mockSetCommandPalette.mockClear();
     render(
       <ShellProvider>
         <TopContextBar />
@@ -188,5 +242,63 @@ describe("TopContextBar", () => {
     );
     fireEvent.click(screen.getByLabelText("Open command palette"));
     expect(mockSetCommandPalette).toHaveBeenCalledWith(true);
+  });
+
+  it("navigates directly to /workspace when clean and prompts only when dirty", () => {
+    render(
+      <ShellProvider>
+        <TopContextBar />
+      </ShellProvider>
+    );
+    // Clean state: navigates straight to /workspace without opening save prompt
+    fireEvent.click(screen.getByLabelText("Back to workspace"));
+    expect(mockRouterPush).toHaveBeenCalledWith("/workspace");
+    expect(mockSetWorkspacePrompt).not.toHaveBeenCalled();
+
+    // Dirty state: opens SwitchWorkspaceDialog
+    act(() => {
+      useProjectStore.getState().updateField("notebook_md", "Unsaved note");
+    });
+    fireEvent.click(screen.getByLabelText("Back to workspace"));
+    expect(mockSetWorkspacePrompt).toHaveBeenCalledWith(true);
+  });
+
+  it("commits dirty changes in-place when Save button is clicked without triggering export dialog", async () => {
+    render(
+      <ShellProvider>
+        <TopContextBar />
+      </ShellProvider>
+    );
+    act(() => {
+      useProjectStore.getState().updateField("notebook_md", "Saved notes");
+    });
+    expect(screen.getByTestId("dirty-indicator")).toBeInTheDocument();
+
+    fireEvent.click(screen.getByLabelText("Save project"));
+
+    await waitFor(() => {
+      expect(projectApi.patchProject).toHaveBeenCalled();
+    });
+    expect(useWorkbenchStore.getState().exportDialogOpen).toBe(false);
+  });
+
+  it("opens File, Edit, View, Investigation dropdowns without overflow clipping", () => {
+    render(
+      <ShellProvider>
+        <TopContextBar />
+      </ShellProvider>
+    );
+    const identityZone = screen.getByLabelText("Incident identity");
+    expect(identityZone).not.toHaveClass("overflow-hidden");
+
+    fireEvent.click(screen.getByRole("menuitem", { name: "File" }));
+    expect(screen.getByRole("menu")).toBeInTheDocument();
+    expect(screen.getByRole("menuitem", { name: "Save Project" })).toBeInTheDocument();
+
+    fireEvent.mouseEnter(screen.getByRole("menuitem", { name: "View" }));
+    expect(screen.getByRole("menuitem", { name: /Density:/ })).toBeInTheDocument();
+
+    fireEvent.keyDown(document, { key: "Escape" });
+    expect(screen.queryByRole("menu")).not.toBeInTheDocument();
   });
 });

@@ -223,3 +223,11 @@ docker-compose.prod.yml
 .live-demo.pids
 *.db-shm
 *.db-wal
+
+# Local agent & skills tooling
+.agents/
+.github/skills/impeccable/
+skills-lock.json
+
+# Runtime project state artifacts
+**/.cauveris-incident.json
