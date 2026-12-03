@@ -60,11 +60,15 @@ test("real upload observes stages and exposes the verified repair", async ({ pag
 
     // The loading surface settles intake and routes directly to the dashboard
     await expect(page.getByRole("button", { name: "Start", exact: true })).toBeVisible({ timeout: 60_000 });
+    const reconstructPromise = page.waitForResponse(
+      (res) => res.url().includes(`/incidents/${uploadedIncidentId}/reconstruct`) && res.status() === 200,
+    );
     await page.getByRole("button", { name: "Start", exact: true }).click();
+    await reconstructPromise;
 
-    // Wait until the investigation pipeline completes
+    // Wait until the investigation pipeline completes (persistent state or toast)
     await expect(
-      page.getByText(/Investigation pipeline completed successfully/i).first(),
+      page.getByText(/Investigation pipeline completed successfully|SUCCESS\s+status|COMPLETED\s+status|06\/06/i).first(),
     ).toBeVisible({ timeout: 150_000 });
 
     await page.locator('a[href="/evidence-vault"]').first().click();
